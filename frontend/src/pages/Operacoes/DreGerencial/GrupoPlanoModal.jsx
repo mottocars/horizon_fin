@@ -104,7 +104,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
       title={editando ? 'Editar plano agrupador' : 'Novo plano agrupador'}
       maxWidthClass="max-w-lg"
     >
-      <div className="space-y-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         {erro && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{erro}</div>}
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">Nome</label>
@@ -117,7 +117,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100"
           />
         </div>
-        <div>
+        <div className="flex min-h-0 flex-1 flex-col">
           <div className="mb-1 flex items-center justify-between">
             <label className="text-sm font-medium text-gray-700">Centros de custo</label>
             <span className="text-xs tabular-nums text-gray-500">
@@ -135,7 +135,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
               className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100"
             />
           </div>
-          <div className="mt-2 overflow-hidden rounded-lg border border-gray-200">
+          <div className="mt-2 flex min-h-0 flex-col overflow-hidden rounded-lg border border-gray-200">
             {visiveis.length > 0 && (
               <label className="flex cursor-pointer items-center gap-2.5 border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-600">
                 <input
@@ -147,7 +147,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
                 {busca.trim() ? 'Marcar os encontrados' : 'Marcar todos'}
               </label>
             )}
-            <div className="max-h-64 overflow-y-auto">
+            <div className="max-h-64 min-h-0 flex-1 overflow-y-auto">
               {visiveis.length === 0 ? (
                 <p className="px-3 py-6 text-center text-xs text-gray-400">
                   {unidades.length ? 'Nenhum centro encontrado.' : 'Nenhum centro com Realiza DRE livre (sem plano próprio nem agrupador).'}
@@ -201,11 +201,6 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
               options={opcoesOrigem}
               clearable={false}
             />
-            <p className="mt-1.5 text-[11px] text-gray-400">
-              {copiarDe === 'branco'
-                ? 'O plano começa sem nenhuma Máscara DRE nem Origem Projeção — tudo a preencher.'
-                : 'O plano começa com a Máscara DRE e a Origem Projeção de cada conta do plano escolhido; depois é editado à parte.'}
-            </p>
           </div>
         )}
         <div className="flex justify-end gap-2 pt-1">
