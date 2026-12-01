@@ -138,24 +138,6 @@ async function listVersoes(req, res, next) {
   }
 }
 
-async function criarVersao(req, res, next) {
-  try {
-    const empresaId = empresaIdSchema.parse(req.params.empresaId);
-    const centroId = z.coerce.number().int().positive('Escolha o centro de custo.').parse(req.body?.centro_id);
-    // De onde começa o plano novo: 'global', 'branco', o id do centro cujo plano próprio copiar ou 'g<id>'.
-    const copiarDe = copiarDeSchema.parse(req.body?.copiar_de);
-    if (copiarDe.tipo === 'centro' && copiarDe.id === centroId) throw erro(400, 'Escolha outro plano pra copiar.');
-    const r = await service.criarVersao(empresaId, centroId, req.user.id, copiarDe);
-    await c.carimbar(req, {
-      descricao: `Criou o plano próprio de ${await c.rotuloCentro(empresaId, centroId)}, ${await rotuloOrigem(empresaId, copiarDe)} (${r.contas_copiadas} contas).`,
-      detalhes: { centro_id: centroId, copiar_de: copiarDe },
-    });
-    res.status(201).json(r);
-  } catch (err) {
-    tratar(err, next);
-  }
-}
-
 async function excluirVersao(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
@@ -261,4 +243,4 @@ async function exportarExcel(req, res, next) {
   }
 }
 
-module.exports = { list, update, listVersoes, criarVersao, excluirVersao, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo, exportarExcel };
+module.exports = { list, update, listVersoes, excluirVersao, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo, exportarExcel };

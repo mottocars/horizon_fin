@@ -40,14 +40,6 @@ export function listVersoesPlanoDfc(empresaId) {
   return http.get(`/dfc-plano-contas/${empresaId}/versoes`).then((res) => res.data);
 }
 
-// Cria o plano próprio do centro. `copiarDe`: 'global' (cópia do Global), 'branco' (sem nada), o id do
-// centro cujo plano próprio copiar ou 'g<id>' (um plano agrupador).
-export function criarVersaoPlanoDfc(empresaId, centroId, copiarDe) {
-  return http
-    .post(`/dfc-plano-contas/${empresaId}/versoes`, { centro_id: centroId, copiar_de: copiarDe })
-    .then((res) => res.data);
-}
-
 // Exclui a versão do centro — ele volta a seguir o Global.
 export function excluirVersaoPlanoDfc(empresaId, centroId) {
   return http.delete(`/dfc-plano-contas/${empresaId}/versoes/${centroId}`).then((res) => res.data);

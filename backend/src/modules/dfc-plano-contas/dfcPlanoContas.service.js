@@ -244,51 +244,6 @@ async function listVersoes(empresaId) {
   return rows;
 }
 
-// Cria a versão (plano próprio) do centro. `copiarDe` (normalizado, escolhido pelo usuário na criação):
-// Global, em branco, o plano próprio de outro centro ou um agrupador.
-async function criarVersao(empresaId, centroId, usuarioId, copiarDe = { tipo: 'global' }) {
-  const { rows: centro } = await pool.query(
-    'SELECT name FROM centros_custo_sienge WHERE empresa_id = $1 AND sienge_id = $2',
-    [empresaId, centroId]
-  );
-  if (!centro[0]) throw erro(404, 'Centro de custo não encontrado nesta empresa.');
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const fonte = await fonteCopia(client, empresaId, copiarDe);
-    const { rows: ja } = await client.query(
-      `SELECT g.nome FROM dfc_plano_contas_versoes v
-         LEFT JOIN dfc_plano_contas_grupos g ON g.empresa_id = v.empresa_id AND g.id = v.grupo_id
-        WHERE v.empresa_id = $1 AND v.centro_id = $2`,
-      [empresaId, centroId]
-    );
-    if (ja[0]) {
-      throw erro(409, ja[0].nome ? `${centro[0].name} segue o plano agrupador "${ja[0].nome}".` : `${centro[0].name} já tem versão própria do plano de contas.`);
-    }
-    await client.query('INSERT INTO dfc_plano_contas_versoes (empresa_id, centro_id, usuario_id) VALUES ($1, $2, $3)', [
-      empresaId,
-      centroId,
-      usuarioId,
-    ]);
-    let rowCount = 0;
-    if (fonte) {
-      ({ rowCount } = await client.query(
-        `INSERT INTO dfc_plano_contas_centro (empresa_id, centro_id, sienge_id, ${CAMPOS})
-         SELECT $1, $2, sienge_id, ${CAMPOS} FROM (${fonte.sql}) f`,
-        [empresaId, centroId, ...fonte.params]
-      ));
-    }
-    await client.query('COMMIT');
-    return { centro_id: centroId, name: centro[0].name, contas_copiadas: rowCount };
-  } catch (e) {
-    await client.query('ROLLBACK');
-    if (e.code === '23505') throw erro(409, `${centro[0].name} já tem versão própria do plano de contas.`);
-    throw e;
-  } finally {
-    client.release();
-  }
-}
-
 // Exclui a versão do centro (as classificações dela vão junto, em cascata) — ele volta pro Global. Centro de
 // agrupador sai pelo agrupador.
 async function excluirVersao(empresaId, centroId) {
@@ -511,4 +466,4 @@ async function resumo(empresaId) {
   };
 }
 
-module.exports = { list, update, listVersoes, criarVersao, excluirVersao, listTodas, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo };
+module.exports = { list, update, listVersoes, excluirVersao, listTodas, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo };

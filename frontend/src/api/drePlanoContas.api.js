@@ -34,14 +34,6 @@ export function listVersoesPlanoDre(empresaId) {
   return http.get(`/dre-plano-contas/${empresaId}/versoes`).then((res) => res.data);
 }
 
-// Cria o plano próprio do centro. `copiarDe`: 'global' (cópia do Global), 'branco' (sem nada), o id do
-// centro cujo plano próprio copiar ou 'g<id>' (um plano agrupador).
-export function criarVersaoPlanoDre(empresaId, centroId, copiarDe) {
-  return http
-    .post(`/dre-plano-contas/${empresaId}/versoes`, { centro_id: centroId, copiar_de: copiarDe })
-    .then((res) => res.data);
-}
-
 // Exclui a versão do centro — ele volta a seguir o Global.
 export function excluirVersaoPlanoDre(empresaId, centroId) {
   return http.delete(`/dre-plano-contas/${empresaId}/versoes/${centroId}`).then((res) => res.data);

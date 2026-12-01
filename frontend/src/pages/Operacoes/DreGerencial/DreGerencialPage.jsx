@@ -62,7 +62,6 @@ import OrcamentoTab from './OrcamentoTab';
 import MascarasTab from './MascarasTab';
 import PlanoDeContasTab from './PlanoDeContasTab';
 import PlanosContasLista from './PlanosContasLista';
-import NovaVersaoPlanoModal from './NovaVersaoPlanoModal';
 import GrupoPlanoModal from './GrupoPlanoModal';
 import CentrosCustosTab from './CentrosCustosTab';
 import UnidadesTab from './UnidadesTab';
@@ -291,7 +290,6 @@ function DreGerencialConteudo() {
   // Janela do agrupador: null, { grupo: null } (novo) ou { grupo } (editar).
   const [grupoModal, setGrupoModal] = useState(null);
   const versaoPlano = searchParams.get('plano') || '';
-  const [novaVersaoAberta, setNovaVersaoAberta] = useState(false);
   const [refreshTokenCardsPlano, setRefreshTokenCardsPlano] = useState(0);
   const abrirPlano = (plano) => atualizarParams({ plano: plano || null });
 
@@ -1316,26 +1314,12 @@ function DreGerencialConteudo() {
             <PlanosContasLista
               empresaId={empresaId}
               onAbrir={abrirPlano}
-              onNovo={somenteLeitura ? null : () => setNovaVersaoAberta(true)}
               onNovoGrupo={somenteLeitura ? null : () => setGrupoModal({ grupo: null })}
               refreshToken={refreshTokenCardsPlano}
             />
           ))}
       </div>
       </LeituraDreContext.Provider>
-
-      <NovaVersaoPlanoModal
-        open={novaVersaoAberta}
-        onClose={() => setNovaVersaoAberta(false)}
-        empresaId={empresaId}
-        versoes={versoesPlano}
-        grupos={gruposPlano}
-        onCriada={(criada) => {
-          setNovaVersaoAberta(false);
-          setRefreshTokenCardsPlano((n) => n + 1);
-          carregarVersoesPlano().then(() => abrirPlano(String(criada.centro_id)));
-        }}
-      />
 
       <GrupoPlanoModal
         open={Boolean(grupoModal)}

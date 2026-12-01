@@ -166,9 +166,10 @@ function BotaoNovo({ onClick, titulo, texto }) {
 
 // Aba Plano de Contas da DRE, tela inicial (mesma tela de DfcConstrutoras/PlanosContasLista.jsx): um plano por linha — o Global primeiro (vale pra todos os centros sem outro
 // plano), depois os agrupadores (um plano com nome seguido por vários centros), depois um por centro de custo
-// com plano próprio e, no fim, a linha de criar. À direita de cada um, os centros que seguem o plano. Clicar
+// com plano próprio (os criados antes; plano novo é sempre agrupador, mesmo de um centro só) e, no fim, a
+// linha de criar. À direita de cada um, os centros que seguem o plano. Clicar
 // abre o plano pra edição (`onAbrir`: 'global', 'g<id>' ou o id do centro).
-export default function PlanosContasLista({ empresaId, onAbrir, onNovo, onNovoGrupo, refreshToken = 0 }) {
+export default function PlanosContasLista({ empresaId, onAbrir, onNovoGrupo, refreshToken = 0 }) {
   const [resumo, setResumo] = useState(null);
   const [erro, setErro] = useState('');
 
@@ -270,22 +271,13 @@ export default function PlanosContasLista({ empresaId, onAbrir, onNovo, onNovoGr
               onAbrir={() => onAbrir(String(v.centro_id))}
             />
           ))}
-          {(onNovo || onNovoGrupo) && (
-            <div className="flex flex-col gap-1 rounded-xl border border-dashed border-gray-300 bg-gray-50/60 p-1 transition hover:border-gray-400 sm:flex-row">
-              {onNovo && (
-                <BotaoNovo
-                  onClick={onNovo}
-                  titulo="Novo plano por centro de custo"
-                  texto="Copiando o Global, outro plano ou em branco — vale só para o centro escolhido."
-                />
-              )}
-              {onNovoGrupo && (
-                <BotaoNovo
-                  onClick={onNovoGrupo}
-                  titulo="Novo plano agrupador"
-                  texto="Um plano com nome (ex.: Administrativo) seguido por vários centros de custo."
-                />
-              )}
+          {onNovoGrupo && (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 p-1 transition hover:border-gray-400">
+              <BotaoNovo
+                onClick={onNovoGrupo}
+                titulo="Novo plano agrupador"
+                texto="Um plano com nome (ex.: Administrativo) para um ou vários centros de custo."
+              />
             </div>
           )}
         </div>

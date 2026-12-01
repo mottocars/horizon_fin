@@ -17,7 +17,6 @@ router.get('/:empresaId/todas', controller.listTodas);
 router.get('/:empresaId/resumo', controller.resumo);
 router.get('/:empresaId/excel', controller.exportarExcel);
 router.get('/:empresaId/versoes', controller.listVersoes);
-router.post('/:empresaId/versoes', controller.criarVersao);
 router.delete('/:empresaId/versoes/:centroId', controller.excluirVersao);
 // Planos agrupadores (vários centros num plano com nome).
 router.get('/:empresaId/grupos', controller.listGrupos);
