@@ -2,21 +2,23 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from 're
 
 // Peças compartilhadas pelos gráficos e seções do painel do Fluxo de Caixa.
 
-// Mesmas cores dos tokens de painel.css (atributos de SVG não leem var()).
+// Mesmas cores dos tokens de painel.css, como var(--token, #cor): o SVG (Chromium/Firefox/Safari atuais) lê var() nos
+// atributos, então o modo Escuro da Aparência (styles/index.css redefine os tokens no .painel-cfo) chega aos gráficos;
+// fora do .painel-cfo vale a cor de reserva, a mesma de antes.
 export const COR = {
-  ink: '#13202a',
-  ink2: '#44525c',
-  muted: '#6b7780',
-  grid: '#e3e8eb',
-  surface: '#fbfcfc',
-  surface2: '#f2f5f6',
-  accent: '#1d5c8a',
-  entrada: '#2a78d6',
-  cenario: '#eb6834',
-  saida: '#e34948',
-  neutro: '#9aa6ae',
-  crit: '#d03b3b',
-  critInk: '#b42d2d',
+  ink: 'var(--ink, #13202a)',
+  ink2: 'var(--ink-2, #44525c)',
+  muted: 'var(--muted, #6b7780)',
+  grid: 'var(--grid, #e3e8eb)',
+  surface: 'var(--surface, #fbfcfc)',
+  surface2: 'var(--surface-2, #f2f5f6)',
+  accent: 'var(--accent, #1d5c8a)',
+  entrada: 'var(--s-in, #2a78d6)',
+  cenario: 'var(--s-scen, #eb6834)',
+  saida: 'var(--s-out, #e34948)',
+  neutro: 'var(--s-neutral, #9aa6ae)',
+  crit: 'var(--crit, #d03b3b)',
+  critInk: 'var(--crit-ink, #b42d2d)',
 };
 
 // Dica flutuante (.cfo-tip): mostrar(evento, título, [[rótulo, valor], ...]) / esconder().

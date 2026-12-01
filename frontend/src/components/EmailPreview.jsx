@@ -9,7 +9,7 @@ import { Archive, ArrowLeft, Clock, CornerUpLeft, CornerUpRight, MoreVertical, P
 export default function EmailPreview({ assunto, mensagem, remetenteNome = 'Financeiro', anexo = false }) {
   const dominio = remetenteNome.toLowerCase().replace(/[^a-z0-9]+/g, '');
   return (
-    <div className="mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <div className="tema-claro-fixo mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
       {/* Barra de ações — só enfeite */}
       <div className="flex items-center gap-4 border-b border-gray-100 px-4 py-2.5 text-gray-400">
         <ArrowLeft size={16} />

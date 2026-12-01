@@ -7,7 +7,7 @@ async function me(req, res, next) {
   try {
     const { rows } = await pool.query(
       `SELECT u.id, u.nome, u.email, u.username, u.telefone_ddd, u.telefone_numero, u.avatar_url,
-              u.permissao, u.telas_permitidas, u.telas_administrador, u.primeiro_acesso,
+              u.permissao, u.telas_permitidas, u.telas_administrador, u.primeiro_acesso, u.tema_modo, u.tema_destaque,
               COALESCE(array_agg(ue.empresa_id) FILTER (WHERE ue.empresa_id IS NOT NULL), '{}') AS empresa_ids
        FROM usuarios u
        LEFT JOIN usuarios_empresas ue ON ue.usuario_id = u.id
@@ -153,4 +153,25 @@ async function primeiroAcesso(req, res, next) {
   }
 }
 
-module.exports = { me, updateMe, primeiroAcesso, primeiroAcessoCodigo, primeiroAcessoValidarCodigo };
+// Aparência (menu do usuário › Aparência): só o modo e a cor de destaque — o updateMe exige nome/e-mail/usuário.
+const temaSchema = z.object({
+  tema_modo: z.enum(['claro', 'escuro', 'contraste']),
+  tema_destaque: z.enum(['azul', 'verde', 'grafite', 'roxo', 'laranja']),
+});
+
+async function updateTema(req, res, next) {
+  try {
+    const data = temaSchema.parse(req.body);
+    const { rows } = await pool.query(
+      'UPDATE usuarios SET tema_modo = $1, tema_destaque = $2 WHERE id = $3 RETURNING tema_modo, tema_destaque',
+      [data.tema_modo, data.tema_destaque, req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: 'Usuário não encontrado.' });
+    res.json(rows[0]);
+  } catch (err) {
+    if (err.issues) return next(badRequest('Tema inválido.'));
+    next(err);
+  }
+}
+
+module.exports = { me, updateMe, updateTema, primeiroAcesso, primeiroAcessoCodigo, primeiroAcessoValidarCodigo };

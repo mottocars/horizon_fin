@@ -21,7 +21,7 @@ function hexParaRgb(hex) {
 // branco), já que a maioria das células tende a ter valores bem menores que
 // o máximo.
 function corCelula(valor, max) {
-  if (!valor) return { bg: '#f9fafb', texto: '#d1d5db' };
+  if (!valor) return { bg: 'var(--tema-vazio, #f9fafb)', texto: 'var(--tema-vazio-texto, #d1d5db)' };
   const t = Math.sqrt(valor / max);
   const idx = t * (RAMPA.length - 1);
   const lo = Math.floor(idx);

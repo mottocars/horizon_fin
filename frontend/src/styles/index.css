@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Aparência (menu do usuário › Aparência): modos e cores de destaque. Gerado por scripts/gerar-temas.mjs. */
+@import "./temas.css";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -76,6 +78,121 @@
 body {
   font-family: var(--font-sans);
   background-color: var(--color-app-bg);
+}
+
+/* Aparência — ajustes à mão do modo Escuro (o resto é gerado em temas.css). Telas com cor fixa usam
+   var(--tema-…, <cor do Claro>): sem o modo Escuro vale a cor de reserva, igual a antes. */
+html[data-modo='escuro'] {
+  --tema-sidebar-ini: oklch(21.5% 0.022 262);
+  --tema-sidebar-fim: oklch(19.5% 0.022 262);
+  --tema-hover: var(--color-gray-100);
+  --tema-hover-texto: var(--color-gray-900);
+  --tema-grade: var(--color-gray-100);
+  --tema-eixo: var(--color-gray-300);
+  --tema-vazio: var(--color-gray-50);
+  --tema-vazio-texto: var(--color-gray-300);
+}
+/* Mapa (Leaflet, Métricas de Uso): os ladrilhos do OpenStreetMap invertidos ficam escuros, com as ruas legíveis. */
+html[data-modo='escuro'] .leaflet-tile {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
+/* Escuro nos Dashboards: o painel-cfo (fluxo/painel.css) tem paleta própria em variáveis — basta redefini-las. */
+html[data-modo='escuro'] .painel-cfo {
+  --bg: oklch(16.5% 0.02 262);
+  --surface: oklch(21.5% 0.022 262);
+  --surface-2: oklch(24.5% 0.022 262);
+  --ink: oklch(95% 0.004 262);
+  --ink-2: oklch(82% 0.012 262);
+  --muted: oklch(68% 0.02 262);
+  --line: oklch(34% 0.026 262);
+  --grid: oklch(29% 0.024 262);
+  --accent: #6aa7d8;
+  --accent-soft: color-mix(in srgb, #2f7bb8 30%, oklch(21.5% 0.022 262));
+  --s-in: #4f95e6;
+  --s-out: #f06362;
+  --s-neutral: #7d8a93;
+  --good: #34c759;
+  --good-ink: #5ad17a;
+  --warn-ink: #f5c25a;
+  --crit-ink: #f87171;
+  --skel: oklch(27.5% 0.024 262);
+}
+html[data-modo='escuro'] .painel-cfo .selo-homologacao {
+  background: color-mix(in srgb, #d99a1c 22%, oklch(21.5% 0.022 262));
+  color: #f5c25a;
+}
+html[data-modo='escuro'] .painel-cfo .mx tbody tr.on td.mx-cel:not([style]),
+html[data-modo='escuro'] .painel-cfo .mx td.mx-cel.on:not([style]) {
+  background: oklch(27.5% 0.024 262);
+}
+html[data-modo='escuro'] .painel-cfo .mx tfoot td.mx-geral {
+  background: oklch(24.5% 0.022 262);
+}
+/* Fôlego de cada SPE (mapa de calor em color-mix): no escuro o vermelho automático do negativo some no vermelho da
+   célula — texto branco, que lê bem em todas as intensidades sobre o fundo escuro. */
+html[data-modo='escuro'] .painel-cfo td.c[style*='color-mix'].neg-auto {
+  color: #fff !important;
+}
+html[data-modo='escuro'] .painel-cfo .gantt-moldura,
+html[data-modo='escuro'] .painel-cfo .av-item {
+  background: var(--surface);
+}
+html[data-modo='escuro'] .painel-cfo .av-item:hover {
+  border-color: oklch(44% 0.028 262);
+}
+
+/* Escuro: cores fixas usadas como classe nas telas (DRE/DFC/POC, cabeçalho dos dashboards). */
+html[data-modo='escuro'] .bg-\[\#fdf6d3\] {
+  background-color: color-mix(in srgb, #d97706 22%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .bg-\[\#fefbe8\] {
+  background-color: color-mix(in srgb, #d97706 12%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .bg-\[\#cfe0ee\] {
+  background-color: color-mix(in srgb, #2f7bb8 34%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .border-\[\#a9c4dc\] {
+  border-color: color-mix(in srgb, #2f7bb8 55%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .border-l-\[\#a9c4dc\] {
+  border-left-color: color-mix(in srgb, #2f7bb8 55%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .border-b-\[\#a9c4dc\] {
+  border-bottom-color: color-mix(in srgb, #2f7bb8 55%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .text-\[\#174a70\] {
+  color: #b9d4ec;
+}
+html[data-modo='escuro'] .text-\[\#174a70\]\/40 {
+  color: rgb(185 212 236 / 0.4);
+}
+html[data-modo='escuro'] .text-\[\#174a70\]\/50 {
+  color: rgb(185 212 236 / 0.5);
+}
+html[data-modo='escuro'] .bg-\[\#f5f9ff\] {
+  background-color: color-mix(in srgb, #3b82f6 10%, var(--tema-superficie));
+}
+html[data-modo='escuro'] .text-\[\#13202a\] {
+  color: var(--color-gray-900);
+}
+html[data-modo='escuro'] .text-\[\#44525c\] {
+  color: var(--color-gray-600);
+}
+html[data-modo='escuro'] .text-\[\#6b7780\] {
+  color: var(--color-gray-500);
+}
+html[data-modo='escuro'] .border-\[\#d3dade\] {
+  border-color: var(--color-gray-200);
+}
+html[data-modo='escuro'] .bg-\[\#fbfcfc\] {
+  background-color: var(--color-gray-50);
+}
+html[data-modo='escuro'] .bg-\[\#f7f9fd\] {
+  background-color: var(--color-gray-50);
+}
+html[data-modo='escuro'] .bg-\[\#f2f6fd\] {
+  background-color: var(--color-gray-100);
 }
 
 /* Ícone "Conexões com IA" (layout/ConexoesIa.jsx): a estrela respira, as faíscas piscam alternadas e o
@@ -177,6 +294,12 @@ input[type="color"]::-moz-color-swatch {
 }
 svg text.neg-auto {
   fill: #b42d2d !important;
+}
+html[data-modo='escuro'] .neg-auto {
+  color: #f87171 !important;
+}
+html[data-modo='escuro'] svg text.neg-auto {
+  fill: #f87171 !important;
 }
 
 /* Janela de Novidades (layout/Novidades.jsx): o texto de cada novidade entra subindo de leve. */

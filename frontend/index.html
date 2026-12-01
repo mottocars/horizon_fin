@@ -11,6 +11,14 @@
       rel="stylesheet"
     />
     <title>Horizon Finanças</title>
+    <script>
+      // Aparência do usuário logado antes do React montar (ver src/tema/tema.js): evita piscar em claro no F5.
+      try {
+        var u = localStorage.getItem('horizon_token') && JSON.parse(localStorage.getItem('horizon_user') || 'null');
+        if (u && u.tema_modo && u.tema_modo !== 'claro') document.documentElement.setAttribute('data-modo', u.tema_modo);
+        if (u && u.tema_destaque && u.tema_destaque !== 'azul') document.documentElement.setAttribute('data-destaque', u.tema_destaque);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

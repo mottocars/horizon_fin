@@ -60,7 +60,7 @@ export function CaixaDiario({ sim, diaSel, onDia }) {
           d.util ? null : <rect key={`f${d.data}`} x={m.l + bw * i} y={m.t} width={bw} height={H - m.t - m.b} fill={COR.surface2} />
         )}
         {diaSel && dias.some((d) => d.data === diaSel) && (
-          <rect x={m.l + bw * dias.findIndex((d) => d.data === diaSel)} y={m.t} width={bw} height={H - m.t - m.b} fill="#dbe8f2" />
+          <rect x={m.l + bw * dias.findIndex((d) => d.data === diaSel)} y={m.t} width={bw} height={H - m.t - m.b} fill="var(--accent-soft, #dbe8f2)" />
         )}
         {niceTicks(ymin, ymax, 5).map((v) => (
           <g key={v}>
@@ -108,8 +108,8 @@ export function CaixaDiario({ sim, diaSel, onDia }) {
         ))}
         {piso !== null && (
           <>
-            <line x1={m.l} x2={W - m.r} y1={y(piso)} y2={y(piso)} stroke="#8a5a00" strokeWidth={1.5} strokeDasharray="6 4" />
-            <text x={W - m.r - 4} y={y(piso) + 14} textAnchor="end" style={{ fill: '#8a5a00' }}>
+            <line x1={m.l} x2={W - m.r} y1={y(piso)} y2={y(piso)} stroke="var(--warn-ink, #8a5a00)" strokeWidth={1.5} strokeDasharray="6 4" />
+            <text x={W - m.r - 4} y={y(piso) + 14} textAnchor="end" style={{ fill: 'var(--warn-ink, #8a5a00)' }}>
               abaixo daqui, cheque especial ({eixo(piso)})
             </text>
           </>

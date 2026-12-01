@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useCallback } from 'react';
-import { login as loginApi } from '../api/auth.api';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { login as loginApi, fetchMe, updateTema } from '../api/auth.api';
+import { aplicarTema } from '../tema/tema';
 
 const AuthContext = createContext(null);
 
@@ -41,9 +42,36 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  // Aparência: aplica o tema do usuário no <html> (sem usuário = Claro/Azul, como a tela de login).
+  useEffect(() => {
+    aplicarTema(token ? user : null);
+  }, [token, user]);
+
+  // Sessão já aberta antes do tema existir (ou trocado em outro computador): busca o tema gravado no usuário.
+  useEffect(() => {
+    if (!token) return;
+    fetchMe()
+      .then((me) => {
+        if (!me?.tema_modo) return;
+        updateUser({ tema_modo: me.tema_modo, tema_destaque: me.tema_destaque });
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  // Troca do tema no menu Aparência: aplica na hora e grava no usuário.
+  const atualizarTema = useCallback(
+    async (tema) => {
+      updateUser(tema);
+      const salvo = await updateTema(tema);
+      updateUser(salvo);
+    },
+    [updateUser]
+  );
+
   return (
     <AuthContext.Provider
-      value={{ user, token, login, logout, updateUser, isAuthenticated: Boolean(token) }}
+      value={{ user, token, login, logout, updateUser, atualizarTema, isAuthenticated: Boolean(token) }}
     >
       {children}
     </AuthContext.Provider>

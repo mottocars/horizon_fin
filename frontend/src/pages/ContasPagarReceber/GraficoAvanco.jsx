@@ -85,7 +85,7 @@ function Svg({ pontos, dataPrevisao, W, H }) {
 
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#9ca3af' : '#eef2f7'} />
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#9ca3af' : 'var(--tema-grade, #eef2f7)'} />
             <text x={pad.l - 8} y={y(v) + 3.5} textAnchor="end" fontSize="10.5" className="fill-gray-400">
               {v}%
             </text>
@@ -93,7 +93,7 @@ function Svg({ pontos, dataPrevisao, W, H }) {
         ))}
         {marcasX.map((i) => (
           <g key={i}>
-            <line x1={x(i)} x2={x(i)} y1={H - pad.b} y2={H - pad.b + 4} stroke="#d1d5db" />
+            <line x1={x(i)} x2={x(i)} y1={H - pad.b} y2={H - pad.b + 4} stroke="var(--tema-eixo, #d1d5db)" />
             <text x={x(i)} y={H - 7} textAnchor="middle" fontSize="10.5" className="fill-gray-400">
               {rotuloMes(pontos[i].data)}
             </text>

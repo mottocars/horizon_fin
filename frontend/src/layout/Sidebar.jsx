@@ -156,7 +156,7 @@ export default function Sidebar() {
     <aside
       onClick={() => !forceCollapsed && setExpandido(true)}
       onMouseLeave={() => setExpandido(false)}
-      className={`flex h-screen shrink-0 flex-col ${collapsed && !forceCollapsed ? 'cursor-pointer' : ''} bg-linear-to-b from-white to-[#fbfcff] shadow-[1px_0_0_rgba(15,23,42,0.05),8px_0_28px_-18px_rgba(15,23,42,0.35)] transition-all duration-200 ${
+      className={`flex h-screen shrink-0 flex-col ${collapsed && !forceCollapsed ? 'cursor-pointer' : ''} bg-linear-to-b from-[var(--tema-sidebar-ini,#fff)] to-[var(--tema-sidebar-fim,#fbfcff)] shadow-[1px_0_0_rgba(15,23,42,0.05),8px_0_28px_-18px_rgba(15,23,42,0.35)] transition-all duration-200 ${
         collapsed ? 'w-[76px]' : 'w-64'
       }`}
     >
@@ -192,7 +192,7 @@ export default function Sidebar() {
                     } ${
                       isActiveGroup
                         ? 'bg-primary-500 text-white shadow-[0_6px_14px_-6px_rgba(59,130,246,0.45)]'
-                        : 'text-gray-600 hover:bg-[#f2f6fd] hover:text-[#233047]'
+                        : 'text-gray-600 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#233047)]'
                     }`}
                   >
                     <Icon size={17} className="shrink-0" />
@@ -227,7 +227,7 @@ export default function Sidebar() {
                                   `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13px] transition-colors ${
                                     isActive
                                       ? 'bg-linear-to-b from-primary-500/10 to-primary-500/3 font-medium text-primary-700'
-                                      : 'text-gray-500 hover:bg-[#f2f6fd] hover:text-[#27324a]'
+                                      : 'text-gray-500 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#27324a)]'
                                   }`
                                 }
                               >
@@ -263,7 +263,7 @@ export default function Sidebar() {
                   } ${
                     isActive
                       ? 'bg-primary-500 text-white shadow-[0_6px_14px_-6px_rgba(59,130,246,0.45)]'
-                      : 'text-gray-600 hover:bg-[#f2f6fd] hover:text-[#233047]'
+                      : 'text-gray-600 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#233047)]'
                   }`
                 }
               >
@@ -292,7 +292,7 @@ export default function Sidebar() {
                   className={({ isActive }) =>
                     `flex items-center gap-2.5 rounded-[10px] text-[13px] font-medium transition-colors ${
                       collapsed ? 'mx-auto h-8 w-8 justify-center' : 'w-full px-2.5 py-1'
-                    } ${isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-600 hover:bg-[#f2f6fd] hover:text-[#233047]'}`
+                    } ${isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-600 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#233047)]'}`
                   }
                 >
                   <span

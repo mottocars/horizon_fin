@@ -109,7 +109,7 @@ export default function EditorMensagemWhatsApp({ id, value, onChange, maxLength 
       </div>
 
       {value.trim() && (
-        <div className="rounded-lg bg-[#efeae2] p-3">
+        <div className="tema-claro-fixo rounded-lg bg-[#efeae2] p-3">
           <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-500">Prévia no WhatsApp</p>
           <div className="max-w-full rounded-lg rounded-tl-none bg-white px-3 py-2 text-sm text-gray-800 shadow-sm">
             <PreviaWhatsApp texto={value} />

@@ -41,6 +41,11 @@ CREATE TABLE usuarios (
     -- Usuários criados pelo cadastro de usuários já nascem com TRUE — o
     -- seed do administrador inicial é a única exceção (ver seed.js).
     primeiro_acesso   BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Aparência escolhida pelo usuário (menu do usuário › Aparência): modo e cor de destaque.
+    tema_modo         VARCHAR(20) NOT NULL DEFAULT 'claro'
+                        CHECK (tema_modo IN ('claro', 'escuro', 'contraste')),
+    tema_destaque     VARCHAR(20) NOT NULL DEFAULT 'azul'
+                        CHECK (tema_destaque IN ('azul', 'verde', 'grafite', 'roxo', 'laranja')),
     ativo             BOOLEAN DEFAULT TRUE,
     criado_em         TIMESTAMP DEFAULT NOW(),
     atualizado_em     TIMESTAMP DEFAULT NOW()

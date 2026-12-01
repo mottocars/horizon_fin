@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, UserCircle, LogOut } from 'lucide-react';
+import { ChevronDown, UserCircle, LogOut, Palette } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import ConexoesIa from './ConexoesIa';
+import Aparencia from './Aparencia';
 import { BotaoPesquisasAdiadas } from './PesquisasPendentes';
 import { BotaoNovidades } from './Novidades';
 import { BotaoLojaAplicativos } from './LojaAplicativos';
@@ -11,6 +12,7 @@ export default function Topbar({ title, subtitle }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [aparenciaAberta, setAparenciaAberta] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -78,6 +80,17 @@ export default function Topbar({ title, subtitle }) {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setAparenciaAberta(true);
+                }}
+                className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+              >
+                <Palette size={15} />
+                Aparência
+              </button>
+              <button
+                type="button"
                 onClick={logout}
                 className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50"
               >
@@ -88,6 +101,7 @@ export default function Topbar({ title, subtitle }) {
           )}
         </div>
       </div>
+      <Aparencia open={aparenciaAberta} onClose={() => setAparenciaAberta(false)} />
     </header>
   );
 }

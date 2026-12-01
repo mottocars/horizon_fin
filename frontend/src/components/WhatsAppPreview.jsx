@@ -9,7 +9,7 @@ import { ArrowLeft, BatteryFull, Camera, FileText, Mic, MoreVertical, Paperclip,
 // real do template com as variáveis já substituídas).
 export default function WhatsAppPreview({ mensagem, contatoNome = 'Financeiro', anexo = false }) {
   return (
-    <div className="mx-auto w-[300px] overflow-hidden rounded-[1.75rem] border-[6px] border-gray-900 bg-black shadow-xl">
+    <div className="tema-claro-fixo mx-auto w-[300px] overflow-hidden rounded-[1.75rem] border-[6px] border-gray-900 bg-black shadow-xl">
       <div className="overflow-hidden rounded-[1.25rem]">
         {/* Barra de status — só enfeite */}
         <div className="flex items-center justify-between bg-[#075E54] px-4 pb-1 pt-2 text-[11px] font-medium text-white">

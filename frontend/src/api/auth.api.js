@@ -16,6 +16,10 @@ export function updateMe(data) {
   return http.put('/me', data).then((res) => res.data);
 }
 
+export function updateTema(data) {
+  return http.put('/me/tema', data).then((res) => res.data);
+}
+
 export function enviarCodigoPrimeiroAcesso(data) {
   return http.post('/me/primeiro-acesso/codigo', data).then((res) => res.data);
 }
