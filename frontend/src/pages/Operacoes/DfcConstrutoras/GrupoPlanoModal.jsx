@@ -93,10 +93,6 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
       maxWidthClass="max-w-lg"
     >
       <div className="space-y-4">
-        <p className="text-xs leading-relaxed text-gray-500">
-          Os centros marcados passam a seguir este plano — no Orçamento e na Projeção CEF. Os demais continuam no Global
-          (ou no plano próprio que já tiverem).
-        </p>
         {erro && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{erro}</div>}
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">Nome</label>
