@@ -79,7 +79,7 @@ const guia = {
         m.obras.filter((c) => c.agrupador).map((c) => `${c.rotulo} (centros ${c.centros.join(', ')})`).join('; ') || 'nenhum agrupador'
       }.`,
       '2. **Máscaras** (aba Máscaras): grupos de **nível 1** (com sinal +, −, +/−) e linhas de **nível 2**. Cada linha tem uma **Origem** e um **Cálculo** (de onde vem e como se calcula) e pode ter **% POC** (de Receita ou de Despesa). As **totalizadoras** (=) somam tudo o que está acima delas (Receita Líquida, Lucro Bruto, EBITDA, Lucro Líquido).',
-      '3. **Plano de contas da DRE** (aba Plano Contas): cada natureza do Sienge aponta para uma linha de nível 2, ou "NÃO ENTRA NA DRE". Vale o plano próprio do centro, se ele tiver; senão, o Global.',
+      '3. **Plano de contas da DRE** (aba Plano Contas): cada natureza do Sienge aponta para uma linha de nível 2, ou "NÃO ENTRA NA DRE". Vale o plano próprio do centro, se ele tiver, ou o plano agrupador que ele segue (um plano com nome seguido por vários centros); senão, o Global.',
       '4. **Bases** (todas com o rateio por centro × natureza do Sienge):',
       '   - **Financeiro** (aba Financeiro): títulos a receber (valor líquido dos impostos retidos) e a pagar pela **data de emissão**; movimentos do extrato sem título, pela data; lançamentos criados à mão no Horizon. Os **ajustes** do Horizon (troca de centro, natureza ou valor de uma linha) já estão aplicados. Tipos de documento marcados como fora da DRE (aba Configurações, ex.: previsões) não entram.',
       '   - **Contratos e unidades** (aba Unidades): **toda venda** (inclusive a cancelada depois) pela data do contrato, com valor × participação da unidade; **distratos** pela data do cancelamento; **permutas** pela data e valor da avaliação; a **fração ideal** de cada unidade.',

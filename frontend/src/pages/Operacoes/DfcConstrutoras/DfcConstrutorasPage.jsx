@@ -42,7 +42,13 @@ import { listEmpresas } from '../../../api/empresas.api';
 import { listCentrosDfc, listVersoesParametrosDfc } from '../../../api/dfcParametros.api';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
 import { gerarPlano } from '../../../api/planosFinanceirosSienge.api';
-import { excluirVersaoPlanoDfc, exportarPlanoDfcExcel, listVersoesPlanoDfc } from '../../../api/dfcPlanoContas.api';
+import {
+  excluirGrupoPlanoDfc,
+  excluirVersaoPlanoDfc,
+  exportarPlanoDfcExcel,
+  listGruposPlanoDfc,
+  listVersoesPlanoDfc,
+} from '../../../api/dfcPlanoContas.api';
 import { exportarExcelDfc } from '../../../api/dfcExportacao.api';
 import { baixarLayoutOrcamento } from '../../../api/dfcPlanilhaOrcamentaria.api';
 import { useConfirm } from '../../../confirm/ConfirmContext';
@@ -74,6 +80,7 @@ import DfcContasCorrentesTab from './DfcContasCorrentesTab';
 import ConfigSaldoDfcModal from './ConfigSaldoDfcModal';
 import DfcDividaPjTab from './DfcDividaPjTab';
 import NovaVersaoPlanoModal from './NovaVersaoPlanoModal';
+import GrupoPlanoModal from './GrupoPlanoModal';
 import { ORIGENS_PROJECAO, ORIGEM_NAO_INFORMADA } from './orcamentoValores';
 import PlanosContasLista from './PlanosContasLista';
 
@@ -476,6 +483,10 @@ function DfcConstrutorasConteudo() {
   // funcionar. Sem `plano` = os cards.
   const confirm = useConfirm();
   const [versoesPlano, setVersoesPlano] = useState([]);
+  // Planos agrupadores (vários centros num plano com nome): `plano` = 'g<id>' na URL.
+  const [gruposPlano, setGruposPlano] = useState([]);
+  // Janela do agrupador: null, { grupo: null } (novo) ou { grupo } (editar).
+  const [grupoModal, setGrupoModal] = useState(null);
   const versaoPlano = searchParams.get('plano') || '';
   const [novaVersaoAberta, setNovaVersaoAberta] = useState(false);
   const [refreshTokenCardsPlano, setRefreshTokenCardsPlano] = useState(0);
@@ -484,11 +495,13 @@ function DfcConstrutorasConteudo() {
   function carregarVersoesPlano() {
     if (!empresaId) {
       setVersoesPlano([]);
+      setGruposPlano([]);
       return Promise.resolve([]);
     }
-    return listVersoesPlanoDfc(empresaId)
-      .then((lista) => {
+    return Promise.all([listVersoesPlanoDfc(empresaId), listGruposPlanoDfc(empresaId)])
+      .then(([lista, grupos]) => {
         setVersoesPlano(lista);
+        setGruposPlano(grupos);
         return lista;
       })
       .catch(() => []);
@@ -501,7 +514,27 @@ function DfcConstrutorasConteudo() {
 
   // Plano de centro que não existe mais (excluído, ou link antigo): volta pros cards.
   const planoCentro = versaoPlano && versaoPlano !== 'global' ? versoesPlano.find((v) => String(v.centro_id) === versaoPlano) : null;
-  const planoAberto = versaoPlano === 'global' || Boolean(planoCentro);
+  const planoGrupo = /^g\d+$/.test(versaoPlano) ? gruposPlano.find((g) => `g${g.id}` === versaoPlano) : null;
+  const planoAberto = versaoPlano === 'global' || Boolean(planoCentro) || Boolean(planoGrupo);
+
+  async function excluirGrupoPlano() {
+    if (!planoGrupo) return;
+    const ok = await confirm({
+      title: 'Excluir plano agrupador',
+      description: `Excluir o plano agrupador ${planoGrupo.nome}? As classificações dele serão apagadas e os ${planoGrupo.centros.length} centro(s) dele voltam a seguir o plano Global.`,
+      confirmLabel: 'Excluir',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await excluirGrupoPlanoDfc(empresaId, planoGrupo.id);
+      abrirPlano(null);
+      carregarVersoesPlano();
+      setRefreshTokenCardsPlano((n) => n + 1);
+    } catch (e) {
+      setErroPlano(e.response?.data?.message || 'Não foi possível excluir o plano agrupador.');
+    }
+  }
 
   async function excluirVersaoPlano() {
     const versao = versoesPlano.find((v) => String(v.centro_id) === String(versaoPlano));
@@ -530,7 +563,7 @@ function DfcConstrutorasConteudo() {
     setErroPlano('');
     setExportandoPlano(true);
     try {
-      const { blob, nome } = await exportarPlanoDfcExcel(empresaId, planoCentro?.centro_id ?? null);
+      const { blob, nome } = await exportarPlanoDfcExcel(empresaId, { centroId: planoCentro?.centro_id ?? null, grupoId: planoGrupo?.id ?? null });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -1071,6 +1104,28 @@ function DfcConstrutorasConteudo() {
           {abaAtiva === 'plano-contas' && planoAberto && (
             <div className="flex shrink-0 flex-col items-end gap-1.5">
               <div className="flex items-center gap-2">
+                {planoGrupo && !somenteLeitura && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setGrupoModal({ grupo: planoGrupo })}
+                      title="Editar agrupador (nome e centros de custo)"
+                      aria-label="Editar agrupador"
+                      className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800"
+                    >
+                      <PencilLine size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={excluirGrupoPlano}
+                      title="Excluir o plano agrupador (os centros dele voltam a seguir o Global)"
+                      aria-label="Excluir plano agrupador"
+                      className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </>
+                )}
                 {planoCentro && !somenteLeitura && (
                   <button
                     type="button"
@@ -1326,7 +1381,8 @@ function DfcConstrutorasConteudo() {
               refreshToken={refreshTokenPlano}
               onTotal={setTotalPlano}
               centroVersao={planoCentro ? planoCentro.centro_id : null}
-              tituloPlano={planoCentro ? planoCentro.name : 'Global'}
+              grupoVersao={planoGrupo ? planoGrupo.id : null}
+              tituloPlano={planoGrupo ? planoGrupo.nome : planoCentro ? planoCentro.name : 'Global'}
               onVoltar={() => {
                 abrirPlano(null);
                 setRefreshTokenCardsPlano((n) => n + 1);
@@ -1338,6 +1394,7 @@ function DfcConstrutorasConteudo() {
               empresaId={empresaId}
               onAbrir={abrirPlano}
               onNovo={() => setNovaVersaoAberta(true)}
+              onNovoGrupo={() => setGrupoModal({ grupo: null })}
               refreshToken={refreshTokenCardsPlano}
             />
           )
@@ -1411,10 +1468,26 @@ function DfcConstrutorasConteudo() {
         onClose={() => setNovaVersaoAberta(false)}
         empresaId={empresaId}
         versoes={versoesPlano}
+        grupos={gruposPlano}
         onCriada={(criada) => {
           setNovaVersaoAberta(false);
           setRefreshTokenCardsPlano((n) => n + 1);
           carregarVersoesPlano().then(() => abrirPlano(String(criada.centro_id)));
+        }}
+      />
+
+      <GrupoPlanoModal
+        open={Boolean(grupoModal)}
+        onClose={() => setGrupoModal(null)}
+        empresaId={empresaId}
+        grupo={grupoModal?.grupo || null}
+        versoes={versoesPlano}
+        grupos={gruposPlano}
+        onSalvo={(salvo) => {
+          setGrupoModal(null);
+          setRefreshTokenCardsPlano((n) => n + 1);
+          setRefreshTokenPlano((n) => n + 1);
+          carregarVersoesPlano().then(() => abrirPlano(`g${salvo.id}`));
         }}
       />
 

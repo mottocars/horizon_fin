@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Globe2, Building2, ListTree, Loader2, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Boxes, Check, Globe2, Building2, ListTree, Loader2, Minus, Plus, TriangleAlert } from 'lucide-react';
 import SearchableSelect from '../../../components/SearchableSelect';
 import FiltroColuna, { passaNoFiltro } from '../../../components/FiltroColuna';
 import { listContas } from '../../../api/planosFinanceirosSienge.api';
@@ -102,8 +102,9 @@ function montarArvore(contas) {
 // tp_conta diferente de 'T') a combobox Máscara DRE (só as de nível 2 da aba Máscaras, agrupadas
 // pelo nível 1) e a Origem Projeção — cada mudança salva na hora, uma sem mexer na outra. A atualização a partir do Sienge mora no topo da
 // página (DreGerencialPage.jsx).
-// `centroVersao`: id do centro cuja versão própria do plano está sendo editada (null = plano Global,
-// que vale pra todos os centros sem versão própria) — escolhido nos cards (PlanosContasLista.jsx).
+// `centroVersao`: id do centro cuja versão própria do plano está sendo editada; `grupoVersao`: id do plano
+// agrupador (vários centros) — os dois null = plano Global, que vale pra todos os centros sem outro plano.
+// Escolhido nos cards (PlanosContasLista.jsx).
 // `tituloPlano` / `onVoltar`: cabeçalho do editor (nome do plano aberto e volta pros cards).
 export default function PlanoDeContasTab({
   empresaId,
@@ -111,6 +112,7 @@ export default function PlanoDeContasTab({
   refreshToken = 0,
   onTotal,
   centroVersao = null,
+  grupoVersao = null,
   tituloPlano = '',
   onVoltar,
 }) {
@@ -145,7 +147,7 @@ export default function PlanoDeContasTab({
     setErroCarga('');
     Promise.all([
       listContas(empresaId, { page: 1, limit: LIMIT, search: '' }),
-      listClassificacoesPlanoDre(empresaId, centroVersao),
+      listClassificacoesPlanoDre(empresaId, { centroId: centroVersao, grupoId: grupoVersao }),
       listDreMascaras(empresaId),
     ])
       .then(([result, lista, arvoreMascaras]) => {
@@ -163,7 +165,7 @@ export default function PlanoDeContasTab({
       .catch((err) => setErroCarga(err.response?.data?.message || 'Não foi possível carregar o plano de contas.'))
       .finally(() => setCarregando(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empresaId, centroVersao]);
+  }, [empresaId, centroVersao, grupoVersao]);
 
   useEffect(() => {
     setFechados([]);
@@ -172,7 +174,7 @@ export default function PlanoDeContasTab({
     setFiltroOrigem(null);
     setErroSalvar('');
     setSalvoAlgumaVez(false);
-  }, [empresaId, centroVersao]);
+  }, [empresaId, centroVersao, grupoVersao]);
 
   useEffect(() => {
     carregar();
@@ -196,7 +198,7 @@ export default function PlanoDeContasTab({
     setPendentes((n) => n + 1);
     try {
       const naoEntra = valor === NAO_ENTRA;
-      await updateClassificacaoPlanoDre(empresaId, siengeId, naoEntra ? null : valor, { centroId: centroVersao, naoEntra });
+      await updateClassificacaoPlanoDre(empresaId, siengeId, naoEntra ? null : valor, { centroId: centroVersao, grupoId: grupoVersao, naoEntra });
       setSalvoAlgumaVez(true);
     } catch (err) {
       setClassificacoes((atual) => ({ ...atual, [siengeId]: anterior }));
@@ -213,7 +215,7 @@ export default function PlanoDeContasTab({
     setErroSalvar('');
     setPendentes((n) => n + 1);
     try {
-      await updateOrigemPlanoDre(empresaId, siengeId, valor, { centroId: centroVersao });
+      await updateOrigemPlanoDre(empresaId, siengeId, valor, { centroId: centroVersao, grupoId: grupoVersao });
       setSalvoAlgumaVez(true);
     } catch (err) {
       setOrigens((atual) => ({ ...atual, [siengeId]: anterior }));
@@ -318,11 +320,21 @@ export default function PlanoDeContasTab({
           </button>
           <span className="text-gray-300">/</span>
           <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-gray-900">
-            {centroVersao ? <Building2 size={15} className="shrink-0 text-primary-600" /> : <Globe2 size={15} className="shrink-0 text-primary-600" />}
+            {grupoVersao ? (
+              <Boxes size={15} className="shrink-0 text-primary-600" />
+            ) : centroVersao ? (
+              <Building2 size={15} className="shrink-0 text-primary-600" />
+            ) : (
+              <Globe2 size={15} className="shrink-0 text-primary-600" />
+            )}
             <span className="truncate">{tituloPlano}</span>
           </span>
           <span className="ml-auto shrink-0 text-xs text-gray-400">
-            {centroVersao ? 'Vale só para este centro de custo' : 'Vale para todos os centros sem plano próprio'}
+            {grupoVersao
+              ? 'Vale para os centros deste plano agrupador'
+              : centroVersao
+                ? 'Vale só para este centro de custo'
+                : 'Vale para todos os centros sem plano próprio nem agrupador'}
           </span>
         </div>
       )}

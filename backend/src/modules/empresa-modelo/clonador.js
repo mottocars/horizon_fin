@@ -624,8 +624,9 @@ async function copiarVendas(ctx) {
 
 async function copiarPlanejamento(ctx) {
   log(ctx, 'DFC');
-  for (const t of ['dfc_plano_contas', 'dfc_plano_contas_versoes', 'dfc_plano_contas_centro', 'dfc_parametros_versoes', 'dfc_orcamento_versoes']) {
-    await copiar(ctx, t, { transformar: comPadrao(ctx, t) });
+  // Planos agrupadores (dfc_plano_contas_grupos*) antes das versões dos centros, que apontam pra eles.
+  for (const t of ['dfc_plano_contas', 'dfc_plano_contas_grupos', 'dfc_plano_contas_grupo_contas', 'dfc_plano_contas_versoes', 'dfc_plano_contas_centro', 'dfc_parametros_versoes', 'dfc_orcamento_versoes']) {
+    if (ctx.meta.existe(t)) await copiar(ctx, t, { transformar: comPadrao(ctx, t) });
   }
   await copiar(ctx, 'dfc_orcamento_valores');
   await copiar(ctx, 'dfc_orcamento_log', { transformar: comPadrao(ctx, 'dfc_orcamento_log') });
@@ -665,7 +666,7 @@ async function copiarPlanejamento(ctx) {
   for (const t of ['extrato_cronograma', 'extrato_proximos_eventos']) await copiar(ctx, t, { transformar: comPadrao(ctx, t) });
 
   log(ctx, 'DRE');
-  for (const t of ['dre_plano_contas', 'dre_plano_contas_versoes', 'dre_plano_contas_centro', 'dre_orcamento_valores', 'dre_configuracoes', 'dre_documentos_excluidos', 'dre_condicoes_excluidas']) {
+  for (const t of ['dre_plano_contas', 'dre_plano_contas_grupos', 'dre_plano_contas_grupo_contas', 'dre_plano_contas_versoes', 'dre_plano_contas_centro', 'dre_orcamento_valores', 'dre_configuracoes', 'dre_documentos_excluidos', 'dre_condicoes_excluidas']) {
     if (ctx.meta.existe(t)) await copiar(ctx, t, { transformar: comPadrao(ctx, t) });
   }
   const livre = (t, cols) =>

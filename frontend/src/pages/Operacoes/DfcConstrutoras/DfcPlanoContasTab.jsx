@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Globe2, Building2, ListTree, Loader2, Lock, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Boxes, Check, Globe2, Building2, ListTree, Loader2, Lock, Minus, Plus, TriangleAlert } from 'lucide-react';
 import SearchableSelect from '../../../components/SearchableSelect';
 import FiltroColuna, { passaNoFiltro } from '../../../components/FiltroColuna';
 import { listContas } from '../../../api/planosFinanceirosSienge.api';
@@ -93,8 +93,9 @@ function montarArvore(contas) {
 // usam este plano. Começa marcado. Nas naturezas "SIENGE - EMPRESARIAL DESEMBOLSO": o "Prazo
 // Desemb." (prazo médio da ficha de desembolso), clicável, abre a ficha (FichaDesembolsoModal) — a
 // ficha é calculada e guardada quando a conta recebe essa origem.
-// `centroVersao`: id do centro cuja versão própria do plano está sendo editada (null = plano Global,
-// que vale pra todos os centros sem versão própria) — escolhido no topo da página.
+// `centroVersao`: id do centro cuja versão própria do plano está sendo editada; `grupoVersao`: id do plano
+// agrupador (vários centros) — os dois null = plano Global, que vale pra todos os centros sem outro plano.
+// Escolhido nos cards (PlanosContasLista.jsx).
 // `tituloPlano` / `onVoltar`: cabeçalho do editor (nome do plano aberto e volta pros cards).
 export default function DfcPlanoContasTab({
   empresaId,
@@ -102,6 +103,7 @@ export default function DfcPlanoContasTab({
   refreshToken = 0,
   onTotal,
   centroVersao = null,
+  grupoVersao = null,
   tituloPlano = '',
   onVoltar,
 }) {
@@ -139,7 +141,7 @@ export default function DfcPlanoContasTab({
     setErroCarga('');
     Promise.all([
       listContas(empresaId, { page: 1, limit: LIMIT, search: '' }),
-      listClassificacoesPlanoDfc(empresaId, centroVersao),
+      listClassificacoesPlanoDfc(empresaId, { centroId: centroVersao, grupoId: grupoVersao }),
       listDfcMascaras(empresaId),
       listDesembolsoDfc(empresaId),
     ])
@@ -153,7 +155,7 @@ export default function DfcPlanoContasTab({
       .catch((err) => setErroCarga(err.response?.data?.message || 'Não foi possível carregar o plano de contas.'))
       .finally(() => setCarregando(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empresaId, centroVersao]);
+  }, [empresaId, centroVersao, grupoVersao]);
 
   useEffect(() => {
     setFechados([]);
@@ -162,7 +164,7 @@ export default function DfcPlanoContasTab({
     setFiltroOrigem(null);
     setErroSalvar('');
     setSalvoAlgumaVez(false);
-  }, [empresaId, centroVersao]);
+  }, [empresaId, centroVersao, grupoVersao]);
 
   // Só as máscaras de nível 2 são escolhíveis, na ordem da aba Máscaras — agrupadas pelo nível 1
   // (título no painel da combobox, pedido do usuário).
@@ -238,6 +240,7 @@ export default function DfcPlanoContasTab({
       } = await updateClassificacaoPlanoDfc(empresaId, siengeId, novo, {
         transferir,
         centroId: centroVersao,
+        grupoId: grupoVersao,
       });
       // Virou "EMPRESARIAL DESEMBOLSO": o backend já calculou e guardou a ficha.
       if (prazoDesembolso) setDesembolso((atual) => ({ ...atual, [siengeId]: prazoDesembolso }));
@@ -369,11 +372,21 @@ export default function DfcPlanoContasTab({
           </button>
           <span className="text-gray-300">/</span>
           <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-gray-900">
-            {centroVersao ? <Building2 size={15} className="shrink-0 text-primary-600" /> : <Globe2 size={15} className="shrink-0 text-primary-600" />}
+            {grupoVersao ? (
+              <Boxes size={15} className="shrink-0 text-primary-600" />
+            ) : centroVersao ? (
+              <Building2 size={15} className="shrink-0 text-primary-600" />
+            ) : (
+              <Globe2 size={15} className="shrink-0 text-primary-600" />
+            )}
             <span className="truncate">{tituloPlano}</span>
           </span>
           <span className="ml-auto shrink-0 text-xs text-gray-400">
-            {centroVersao ? 'Vale só para este centro de custo' : 'Vale para todos os centros sem plano próprio'}
+            {grupoVersao
+              ? 'Vale para os centros deste plano agrupador'
+              : centroVersao
+                ? 'Vale só para este centro de custo'
+                : 'Vale para todos os centros sem plano próprio nem agrupador'}
           </span>
         </div>
       )}

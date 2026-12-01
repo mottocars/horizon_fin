@@ -11,7 +11,7 @@ const VIEWS = {
   mcp_dfc_naturezas: 'Plano financeiro do Sienge (naturezas). sienge_id = id/código; name; tp_conta (T = totalizadora); mascara_nivel_1..7 = formato do código.',
   mcp_dfc_mascaras: 'Máscaras DFC. parent_id NULL = nível 1; com parent_id = nível 2 (filho). descricao, ordem.',
   mcp_dfc_plano_contas: 'Plano Global do DFC por natureza (sienge_id): mascara_id (nível 2), origem_projecao, projeta_dfc.',
-  mcp_dfc_plano_contas_centro: 'Versão própria do plano para um centro (centro_id, sienge_id, mascara_id, origem_projecao, projeta_dfc). Centro sem linhas aqui usa o Global.',
+  mcp_dfc_plano_contas_centro: 'Plano de um centro (centro_id, sienge_id, mascara_id, origem_projecao, projeta_dfc): o próprio dele ou a cópia do plano agrupador que ele segue. Centro sem linhas aqui usa o Global.',
   mcp_dfc_contas_bancarias: 'Contas bancárias do Sienge (company_id, numero_conta, nome, company_name, banco_nome, tipo_descricao, projeta_dfc). Só projeta_dfc = true somam no DFC.',
   mcp_dfc_extrato: 'Extrato bancário do Sienge (um lançamento por linha): date, value (sempre positivo), type (Income/Expense), bill_id (título), installment_number, document_id, document_number, description (favorecido), statement_origin (CP/CR/BC), budget_categories (JSON do rateio). id = id do lançamento no Sienge; registro_id muda a cada sincronização.',
   mcp_dfc_extrato_rateio: 'Extrato já rateado (base do REALIZADO): registro_id (-> mcp_dfc_extrato), mes (1º dia), centro_id, natureza_id, percentual, valor (com sinal: saída negativa). Junte com mcp_dfc_contas_bancarias e use só projeta_dfc.',

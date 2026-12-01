@@ -35,6 +35,16 @@ const CONFIG = [
     pk: ['empresa_id', 'sienge_id'],
     existe: 'EXISTS (SELECT 1 FROM public.planos_financeiros_sienge p WHERE p.empresa_id = s.empresa_id AND p.sienge_id = s.sienge_id)',
   },
+  // Planos agrupadores (vários centros num plano com nome — dre-plano-contas): antes das versões dos centros,
+  // que apontam pra eles (grupo_id).
+  { tabela: 'dre_plano_contas_grupos', filtro: daEmpresa, restaura: true, pk: ['id'] },
+  {
+    tabela: 'dre_plano_contas_grupo_contas',
+    filtro: daEmpresa,
+    restaura: true,
+    pk: ['empresa_id', 'grupo_id', 'sienge_id'],
+    existe: 'EXISTS (SELECT 1 FROM public.planos_financeiros_sienge p WHERE p.empresa_id = s.empresa_id AND p.sienge_id = s.sienge_id)',
+  },
   {
     tabela: 'dre_plano_contas_versoes',
     filtro: daEmpresa,

@@ -10,7 +10,7 @@ const GUIA = `
 
 ## Estrutura do fluxo (aba DFC)
 Saldo inicial › Máscara nível 1 › ENTRADAS / SAÍDAS › Máscara nível 2 › natureza (conta do plano financeiro do Sienge) › Resultado do mês › Saldo final.
-- Cada natureza pertence a uma Máscara DFC de nível 2 (aba Plano Contas). Um centro de custo pode ter versão própria do plano; sem ela, usa o plano Global.
+- Cada natureza pertence a uma Máscara DFC de nível 2 (aba Plano Contas). Um centro de custo pode ter versão própria do plano ou seguir um plano agrupador (um plano com nome, ex.: "Administrativo", seguido por vários centros — replicado na versão de cada centro dele); sem nenhum dos dois, usa o plano Global.
 - ENTRADAS/SAÍDAS vêm do sinal do valor (positivo = entrada, negativo = saída).
 - Natureza sem Máscara DFC e lançamento sem natureza NÃO entram no fluxo (decisão do usuário).
 - Colunas: do período escolhido; até o mês atual cada mês tem REALIZADO e PROJETADO; depois do mês atual, só PROJETADO.

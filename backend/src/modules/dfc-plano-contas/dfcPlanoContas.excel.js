@@ -16,9 +16,10 @@ const service = require('./dfcPlanoContas.service');
 const dataHora = (v) =>
   new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(v));
 
-// `centroId` null = plano Global. Devolve { buffer, nome }.
-async function gerar(empresaId, centroId, usuarioId) {
-  const classificacoes = await service.list(empresaId, centroId); // 404 se o centro não tem versão
+// `plano`: { centroId } = o próprio do centro, { grupoId } = um agrupador, {} = o Global. Devolve { buffer, nome }.
+async function gerar(empresaId, plano, usuarioId) {
+  const { centroId = null, grupoId = null } = plano || {};
+  const classificacoes = await service.list(empresaId, { centroId, grupoId }); // 404 se o plano não existe
   const [{ rows: contas }, { rows: mascaras }, fichas, { rows: empresas }, { rows: centros }, { rows: usuarios }] = await Promise.all([
     pool.query(
       `SELECT sienge_id, name, tp_conta, fl_ativa, mascara_nivel_1, mascara_nivel_2, mascara_nivel_3, mascara_nivel_4,
@@ -29,13 +30,15 @@ async function gerar(empresaId, centroId, usuarioId) {
     pool.query('SELECT id, descricao FROM dfc_mascaras WHERE empresa_id = $1', [empresaId]),
     desembolso.listar(empresaId),
     pool.query('SELECT nome_fantasia, razao_social FROM empresas WHERE id = $1', [empresaId]),
-    centroId
-      ? pool.query('SELECT name FROM centros_custo_sienge WHERE empresa_id = $1 AND sienge_id = $2', [empresaId, centroId])
-      : { rows: [] },
+    grupoId
+      ? pool.query('SELECT nome AS name FROM dfc_plano_contas_grupos WHERE empresa_id = $1 AND id = $2', [empresaId, grupoId])
+      : centroId
+        ? pool.query('SELECT name FROM centros_custo_sienge WHERE empresa_id = $1 AND sienge_id = $2', [empresaId, centroId])
+        : { rows: [] },
     pool.query('SELECT nome FROM usuarios WHERE id = $1', [usuarioId]),
   ]);
   const empresa = empresas[0]?.nome_fantasia?.trim() || empresas[0]?.razao_social || `Empresa ${empresaId}`;
-  const plano = centroId ? centros[0]?.name || `Centro ${centroId}` : 'Global';
+  const nomePlano = grupoId ? centros[0]?.name || `Agrupador ${grupoId}` : centroId ? centros[0]?.name || `Centro ${centroId}` : 'Global';
   const nomeMascara = new Map(mascaras.map((m) => [m.id, m.descricao]));
   const classificacao = new Map(classificacoes.map((c) => [String(c.sienge_id), c]));
   const ficha = new Map(fichas.map((f) => [String(f.sienge_id), f]));
@@ -59,10 +62,14 @@ async function gerar(empresaId, centroId, usuarioId) {
   planilhaPlanoContas(workbook, {
     nomeAba: 'Plano de Contas DFC',
     titulo: 'Plano de Contas DFC',
-    subtitulo: centroId ? 'Vale só para este centro de custo' : 'Vale para todos os centros sem plano próprio',
+    subtitulo: grupoId
+      ? 'Vale para os centros deste plano agrupador'
+      : centroId
+        ? 'Vale só para este centro de custo'
+        : 'Vale para todos os centros sem plano próprio nem agrupador',
     filtros: [
       ['Empresa', empresa],
-      ['Plano', plano],
+      ['Plano', nomePlano],
       ['Contas analíticas com máscara', `${comMascara} de ${analiticas.length}`],
       ['com origem', `${comOrigem} de ${analiticas.length}`],
     ],
@@ -82,7 +89,7 @@ async function gerar(empresaId, centroId, usuarioId) {
   });
 
   const buffer = await corrigirArquivo(await workbook.xlsx.writeBuffer());
-  return { buffer, nome: `Plano de Contas DFC - ${empresa} - ${plano}.xlsx` };
+  return { buffer, nome: `Plano de Contas DFC - ${empresa} - ${nomePlano}.xlsx` };
 }
 
 module.exports = { gerar };

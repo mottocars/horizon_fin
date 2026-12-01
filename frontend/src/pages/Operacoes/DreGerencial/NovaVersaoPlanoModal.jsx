@@ -10,7 +10,8 @@ import { criarVersaoPlanoDre } from '../../../api/drePlanoContas.api';
 // ele começa: cópia do Global, cópia do plano de outro centro ou em branco. Dali em diante é editado
 // à parte. Lista os centros com "Realiza DRE" (aba Centros Custos) que ainda não têm plano próprio
 // — mesmo esquema do "Projeta DFC" na DFC.
-export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes, onCriada }) {
+// `grupos`: os planos agrupadores — os centros deles ficam de fora da lista e cada um pode ser copiado.
+export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes, grupos = [], onCriada }) {
   const [centros, setCentros] = useState([]);
   const [centroId, setCentroId] = useState('');
   const [copiarDe, setCopiarDe] = useState('');
@@ -22,7 +23,7 @@ export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes
     setCentroId('');
     setCopiarDe('');
     setErro('');
-    const jaTem = new Set(versoes.map((v) => v.centro_id));
+    const jaTem = new Set([...versoes.map((v) => v.centro_id), ...grupos.flatMap((g) => g.centros.map((c) => c.centro_id))]);
     listCentrosCustoDre(empresaId)
       .then((lista) =>
         setCentros(
@@ -32,10 +33,11 @@ export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes
         )
       )
       .catch(() => setCentros([]));
-  }, [open, empresaId, versoes]);
+  }, [open, empresaId, versoes, grupos]);
 
   const opcoesOrigem = [
     { value: 'global', label: 'Copiar o plano Global' },
+    ...grupos.map((g) => ({ value: `g${g.id}`, label: `Copiar o agrupador ${g.nome}` })),
     ...versoes.map((v) => ({ value: String(v.centro_id), label: `Copiar o plano de ${v.name}` })),
     { value: 'branco', label: 'Começar em branco' },
   ];
@@ -44,7 +46,7 @@ export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes
     setErro('');
     setSalvando(true);
     try {
-      const origem = copiarDe === 'global' || copiarDe === 'branco' ? copiarDe : Number(copiarDe);
+      const origem = copiarDe === 'global' || copiarDe === 'branco' || copiarDe.startsWith('g') ? copiarDe : Number(copiarDe);
       const criada = await criarVersaoPlanoDre(empresaId, Number(centroId), origem);
       onCriada(criada);
     } catch (e) {
@@ -68,7 +70,7 @@ export default function NovaVersaoPlanoModal({ open, onClose, empresaId, versoes
             onChange={(v) => setCentroId(v || '')}
             options={centros.map((c) => ({ value: c.sienge_id, label: c.name }))}
             placeholder={centros.length ? 'Selecione o centro de custo' : 'Nenhum centro disponível'}
-            emptyMessage="Nenhum centro com Realiza DRE sem plano próprio. Marque na aba Centros Custos."
+            emptyMessage="Nenhum centro com Realiza DRE sem plano próprio nem agrupador. Marque na aba Centros Custos."
             clearable={false}
           />
         </div>

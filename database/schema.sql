@@ -3615,14 +3615,52 @@ CREATE TRIGGER trg_dre_plano_contas_atualizado_em
     BEFORE UPDATE ON dre_plano_contas
     FOR EACH ROW EXECUTE FUNCTION set_atualizado_em();
 
+-- Planos agrupadores (ver database/migrations/2026-12-01-plano-contas-grupos.sql): um plano com nome seguido
+-- por vários centros. A classificação fica em dre_plano_contas_grupo_contas e é replicada na versão de cada
+-- centro dele (dre_plano_contas_versoes.grupo_id + dre_plano_contas_centro).
+CREATE TABLE dre_plano_contas_grupos (
+    id          SERIAL PRIMARY KEY,
+    empresa_id  INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    nome        VARCHAR(120) NOT NULL,
+    usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em   TIMESTAMP DEFAULT NOW(),
+    UNIQUE (empresa_id, id)
+);
+CREATE UNIQUE INDEX uq_dre_plano_contas_grupos_nome ON dre_plano_contas_grupos (empresa_id, lower(nome));
+
+CREATE TABLE dre_plano_contas_grupo_contas (
+    empresa_id       INTEGER NOT NULL,
+    grupo_id         INTEGER NOT NULL,
+    sienge_id        INTEGER NOT NULL,
+    mascara_id       INTEGER REFERENCES dre_mascaras(id) ON DELETE SET NULL,
+    nao_entra        BOOLEAN NOT NULL DEFAULT FALSE,
+    origem_projecao  VARCHAR(40),
+    atualizado_em    TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (empresa_id, grupo_id, sienge_id),
+    CONSTRAINT dre_plano_contas_grupo_contas_mascara_ou_nao_entra CHECK (NOT (nao_entra AND mascara_id IS NOT NULL)),
+    CONSTRAINT dre_plano_contas_grupo_contas_origem_projecao_valida
+        CHECK (origem_projecao IN ('NAO_POSSUI', 'HORIZON_ORCAMENTO_INFORMADO', 'SIENGE_ORCAMENTO_EMPRESARIAL', 'SIENGE_AGING')),
+    FOREIGN KEY (empresa_id, grupo_id) REFERENCES dre_plano_contas_grupos(empresa_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (sienge_id, empresa_id) REFERENCES planos_financeiros_sienge(sienge_id, empresa_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER trg_dre_plano_contas_grupo_contas_atualizado_em
+    BEFORE UPDATE ON dre_plano_contas_grupo_contas
+    FOR EACH ROW EXECUTE FUNCTION set_atualizado_em();
+
 CREATE TABLE dre_plano_contas_versoes (
     empresa_id   INTEGER NOT NULL,
     centro_id    INTEGER NOT NULL,
     usuario_id   INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
     criado_em    TIMESTAMP DEFAULT NOW(),
+    -- NULL = plano próprio do centro; preenchido = o centro segue este agrupador.
+    grupo_id     INTEGER,
     PRIMARY KEY (empresa_id, centro_id),
-    FOREIGN KEY (centro_id, empresa_id) REFERENCES centros_custo_sienge(sienge_id, empresa_id) ON DELETE CASCADE
+    FOREIGN KEY (centro_id, empresa_id) REFERENCES centros_custo_sienge(sienge_id, empresa_id) ON DELETE CASCADE,
+    CONSTRAINT dre_plano_contas_versoes_grupo_fkey
+        FOREIGN KEY (empresa_id, grupo_id) REFERENCES dre_plano_contas_grupos(empresa_id, id) ON DELETE CASCADE
 );
+CREATE INDEX idx_dre_plano_contas_versoes_grupo ON dre_plano_contas_versoes (empresa_id, grupo_id);
 
 CREATE TABLE dre_plano_contas_centro (
     empresa_id     INTEGER NOT NULL,
@@ -3868,15 +3906,55 @@ CREATE TABLE dfc_desembolso_fichas (
 );
 
 -- ─── Operações > DFC Construtoras > Plano Contas: versão por centro de custo — ver database/migrations/2026-10-14-dfc-plano-contas-versoes.sql ───
--- Quais centros têm versão própria.
+-- Planos agrupadores (ver database/migrations/2026-12-01-plano-contas-grupos.sql): um plano com nome seguido
+-- por vários centros. A classificação fica em dfc_plano_contas_grupo_contas e é replicada na versão de cada
+-- centro dele (dfc_plano_contas_versoes.grupo_id + dfc_plano_contas_centro).
+CREATE TABLE dfc_plano_contas_grupos (
+    id          SERIAL PRIMARY KEY,
+    empresa_id  INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    nome        VARCHAR(120) NOT NULL,
+    usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em   TIMESTAMP DEFAULT NOW(),
+    UNIQUE (empresa_id, id)
+);
+CREATE UNIQUE INDEX uq_dfc_plano_contas_grupos_nome ON dfc_plano_contas_grupos (empresa_id, lower(nome));
+
+CREATE TABLE dfc_plano_contas_grupo_contas (
+    empresa_id       INTEGER NOT NULL,
+    grupo_id         INTEGER NOT NULL,
+    sienge_id        INTEGER NOT NULL,
+    projeta_dfc      BOOLEAN NOT NULL DEFAULT TRUE,
+    mascara_id       INTEGER REFERENCES dfc_mascaras(id) ON DELETE SET NULL,
+    origem_projecao  VARCHAR(40) CHECK (origem_projecao IN (
+                         'CEF_NOVO_REGISTRO', 'CEF_MEDICAO', 'CEF_CREDITO_PJ', 'CEF_JUROS', 'CEF_AMORTIZACAO',
+                         'SIENGE_ORCAMENTO_EMPRESARIAL', 'SIENGE_AGING', 'HORIZON_ORCAMENTO_INFORMADO')),
+    atualizado_em    TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (empresa_id, grupo_id, sienge_id),
+    FOREIGN KEY (empresa_id, grupo_id) REFERENCES dfc_plano_contas_grupos(empresa_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (sienge_id, empresa_id) REFERENCES planos_financeiros_sienge(sienge_id, empresa_id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX uq_dfc_plano_contas_grupo_contas_origem_cef
+    ON dfc_plano_contas_grupo_contas (empresa_id, grupo_id, origem_projecao)
+    WHERE origem_projecao LIKE 'CEF\_%';
+
+CREATE TRIGGER trg_dfc_plano_contas_grupo_contas_atualizado_em
+    BEFORE UPDATE ON dfc_plano_contas_grupo_contas
+    FOR EACH ROW EXECUTE FUNCTION set_atualizado_em();
+
+-- Quais centros têm versão própria (grupo_id NULL) ou seguem um agrupador (grupo_id preenchido).
 CREATE TABLE dfc_plano_contas_versoes (
     empresa_id   INTEGER NOT NULL,
     centro_id    INTEGER NOT NULL,
     usuario_id   INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
     criado_em    TIMESTAMP DEFAULT NOW(),
+    grupo_id     INTEGER,
     PRIMARY KEY (empresa_id, centro_id),
-    FOREIGN KEY (centro_id, empresa_id) REFERENCES centros_custo_sienge(sienge_id, empresa_id) ON DELETE CASCADE
+    FOREIGN KEY (centro_id, empresa_id) REFERENCES centros_custo_sienge(sienge_id, empresa_id) ON DELETE CASCADE,
+    CONSTRAINT dfc_plano_contas_versoes_grupo_fkey
+        FOREIGN KEY (empresa_id, grupo_id) REFERENCES dfc_plano_contas_grupos(empresa_id, id) ON DELETE CASCADE
 );
+CREATE INDEX idx_dfc_plano_contas_versoes_grupo ON dfc_plano_contas_versoes (empresa_id, grupo_id);
 
 -- Máscara DFC / Origem Projeção de cada conta, na versão do centro (mesmos campos de dfc_plano_contas).
 CREATE TABLE dfc_plano_contas_centro (

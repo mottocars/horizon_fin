@@ -1,10 +1,21 @@
 const { z } = require('zod');
+const pool = require('../../config/db');
 const service = require('./drePlanoContas.service');
 const excel = require('./drePlanoContas.excel');
 const c = require('../dre-versoes/carimbo');
 
-// Carimbo (aba Versões): qual plano (Global ou o próprio do centro) e a classificação da conta.
-const nomePlano = async (empresaId, centroId) => (centroId ? `Plano próprio de ${await c.rotuloCentro(empresaId, centroId)}` : 'Plano Global');
+// Carimbo (aba Versões): qual plano (Global, o próprio do centro ou um agrupador) e a classificação da conta.
+async function nomeGrupo(empresaId, grupoId) {
+  const { rows } = await pool.base.query('SELECT nome FROM dre_plano_contas_grupos WHERE empresa_id = $1 AND id = $2', [empresaId, grupoId]);
+  return `"${rows[0]?.nome || grupoId}"`;
+}
+const nomePlano = async (empresaId, { centroId, grupoId }) =>
+  grupoId
+    ? `Plano agrupador ${await nomeGrupo(empresaId, grupoId)}`
+    : centroId
+      ? `Plano próprio de ${await c.rotuloCentro(empresaId, centroId)}`
+      : 'Plano Global';
+const nomesCentros = async (empresaId, ids) => (ids.length ? (await Promise.all(ids.map((id) => c.rotuloCentro(empresaId, id)))).join(', ') : '(nenhum)');
 function classificacao(linha, nomes) {
   if (!linha) return '(vazio)';
   if (linha.nao_entra) return 'NÃO ENTRA NA DRE';
@@ -38,6 +49,37 @@ const centroSchema = z.preprocess(
   z.coerce.number().int().positive('Centro de custo inválido.').nullable()
 );
 
+// `grupo` (query ou corpo): um plano agrupador; vence o `centro`.
+const grupoSchema = z.preprocess(
+  (v) => (v === '' || v === undefined || v === null ? null : v),
+  z.coerce.number().int().positive('Plano agrupador inválido.').nullable()
+);
+const planoDe = (fonte) => {
+  const grupoId = grupoSchema.parse(fonte?.grupo);
+  return grupoId ? { grupoId } : { centroId: centroSchema.parse(fonte?.centro) };
+};
+
+// De onde um plano novo começa: 'global', 'branco', o id de um centro (o plano próprio dele) ou 'g<id>' (um
+// agrupador) → { tipo, id }.
+const copiarDeSchema = z
+  .union([z.enum(['global', 'branco']), z.string().regex(/^g\d+$/), z.coerce.number().int().positive()], {
+    errorMap: () => ({ message: 'Escolha se o plano começa em branco ou copiando outro plano.' }),
+  })
+  .transform((v) =>
+    v === 'global' || v === 'branco' ? { tipo: v } : typeof v === 'string' ? { tipo: 'grupo', id: Number(v.slice(1)) } : { tipo: 'centro', id: v }
+  );
+async function rotuloOrigem(empresaId, copiarDe) {
+  if (copiarDe.tipo === 'global') return 'copiando o Plano Global';
+  if (copiarDe.tipo === 'branco') return 'em branco';
+  if (copiarDe.tipo === 'grupo') return `copiando o plano agrupador ${await nomeGrupo(empresaId, copiarDe.id)}`;
+  return `copiando o plano de ${await c.rotuloCentro(empresaId, copiarDe.id)}`;
+}
+
+const grupoCorpoSchema = z.object({
+  nome: z.string({ required_error: 'Informe o nome do plano.' }).trim().min(1, 'Informe o nome do plano.').max(120, 'Nome muito longo (até 120 caracteres).'),
+  centros: z.array(z.coerce.number().int().positive(), { required_error: 'Escolha os centros de custo.' }).transform((l) => [...new Set(l)]),
+});
+
 function tratar(err, next) {
   if (err.issues) return next(erro(400, err.issues[0].message));
   return next(err);
@@ -46,7 +88,7 @@ function tratar(err, next) {
 async function list(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
-    res.json(await service.list(empresaId, centroSchema.parse(req.query.centro)));
+    res.json(await service.list(empresaId, planoDe(req.query)));
   } catch (err) {
     tratar(err, next);
   }
@@ -66,9 +108,9 @@ async function update(req, res, next) {
     }
     if ('origem_projecao' in corpo) patch.origem = dados.origem_projecao ?? null;
     if (!Object.keys(patch).length) throw erro(400, 'Nada para alterar.');
-    const centroId = centroSchema.parse(corpo.centro);
-    const antes = (await service.list(empresaId, centroId)).find((x) => String(x.sienge_id) === String(siengeId)) || null;
-    const depois = await service.update(empresaId, siengeId, patch, { centroId });
+    const plano = planoDe(corpo);
+    const antes = (await service.list(empresaId, plano)).find((x) => String(x.sienge_id) === String(siengeId)) || null;
+    const depois = await service.update(empresaId, siengeId, patch, plano);
     const nomes = await c.nomesMascaras([antes?.mascara_id, depois?.mascara_id]);
     const partes = [];
     if (classificacao(antes, nomes) !== classificacao(depois, nomes)) partes.push(`Máscara DRE ${classificacao(antes, nomes)} → ${classificacao(depois, nomes)}`);
@@ -78,8 +120,8 @@ async function update(req, res, next) {
     }
     if (partes.length) {
       await c.carimbar(req, {
-        descricao: `${await nomePlano(empresaId, centroId)} › ${await c.rotuloConta(empresaId, siengeId)}: ${partes.join('; ')}.`,
-        detalhes: { centro_id: centroId, sienge_id: siengeId, antes, depois },
+        descricao: `${await nomePlano(empresaId, plano)} › ${await c.rotuloConta(empresaId, siengeId)}: ${partes.join('; ')}.`,
+        detalhes: { centro_id: plano.centroId ?? null, grupo_id: plano.grupoId ?? null, sienge_id: siengeId, antes, depois },
       });
     }
     res.json(depois);
@@ -100,18 +142,12 @@ async function criarVersao(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
     const centroId = z.coerce.number().int().positive('Escolha o centro de custo.').parse(req.body?.centro_id);
-    // De onde começa o plano novo: 'global', 'branco' ou o id do centro cujo plano próprio copiar.
-    const copiarDe = z
-      .union([z.enum(['global', 'branco']), z.coerce.number().int().positive()], {
-        errorMap: () => ({ message: 'Escolha se o plano começa em branco ou copiando outro plano.' }),
-      })
-      .parse(req.body?.copiar_de);
-    if (copiarDe === centroId) throw erro(400, 'Escolha outro plano pra copiar.');
+    // De onde começa o plano novo: 'global', 'branco', o id do centro cujo plano próprio copiar ou 'g<id>'.
+    const copiarDe = copiarDeSchema.parse(req.body?.copiar_de);
+    if (copiarDe.tipo === 'centro' && copiarDe.id === centroId) throw erro(400, 'Escolha outro plano pra copiar.');
     const r = await service.criarVersao(empresaId, centroId, req.user.id, copiarDe);
-    const origem =
-      copiarDe === 'global' ? 'copiando o Plano Global' : copiarDe === 'branco' ? 'em branco' : `copiando o plano de ${await c.rotuloCentro(empresaId, copiarDe)}`;
     await c.carimbar(req, {
-      descricao: `Criou o plano próprio de ${await c.rotuloCentro(empresaId, centroId)}, ${origem} (${r.contas_copiadas} contas).`,
+      descricao: `Criou o plano próprio de ${await c.rotuloCentro(empresaId, centroId)}, ${await rotuloOrigem(empresaId, copiarDe)} (${r.contas_copiadas} contas).`,
       detalhes: { centro_id: centroId, copiar_de: copiarDe },
     });
     res.status(201).json(r);
@@ -135,6 +171,74 @@ async function excluirVersao(req, res, next) {
   }
 }
 
+async function listGrupos(req, res, next) {
+  try {
+    res.json(await service.listGrupos(empresaIdSchema.parse(req.params.empresaId)));
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
+async function criarGrupo(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const { nome, centros } = grupoCorpoSchema.parse(req.body || {});
+    const copiarDe = copiarDeSchema.parse(req.body?.copiar_de);
+    const r = await service.criarGrupo(empresaId, { nome, centros, copiarDe }, req.user.id);
+    await c.carimbar(req, {
+      descricao: `Criou o plano agrupador "${nome}", ${await rotuloOrigem(empresaId, copiarDe)} (${r.contas_copiadas} contas), com os centros: ${await nomesCentros(
+        empresaId,
+        centros
+      )}.`,
+      detalhes: { grupo_id: r.id, nome, centros, copiar_de: req.body?.copiar_de },
+    });
+    res.status(201).json(r);
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
+async function editarGrupo(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const grupoId = z.coerce.number().int().positive('Plano agrupador inválido.').parse(req.params.grupoId);
+    const { nome, centros } = grupoCorpoSchema.parse(req.body || {});
+    const r = await service.editarGrupo(empresaId, grupoId, { nome, centros });
+    const partes = [];
+    if (r.antes.nome !== nome) partes.push(`renomeado de "${r.antes.nome}" para "${nome}"`);
+    if (r.entraram.length) partes.push(`entraram ${await nomesCentros(empresaId, r.entraram)}`);
+    if (r.sairam.length) partes.push(`saíram (voltam ao Global) ${await nomesCentros(empresaId, r.sairam)}`);
+    if (partes.length) {
+      await c.carimbar(req, {
+        descricao: `Plano agrupador "${nome}": ${partes.join('; ')}.`,
+        detalhes: { grupo_id: grupoId, antes: r.antes, depois: r.depois },
+      });
+    }
+    res.json({ id: grupoId, nome, centros });
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
+async function excluirGrupo(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const grupoId = z.coerce.number().int().positive('Plano agrupador inválido.').parse(req.params.grupoId);
+    const centros = (await service.listGrupos(empresaId)).find((g) => g.id === grupoId)?.centros || [];
+    const r = await service.excluirGrupo(empresaId, grupoId);
+    await c.carimbar(req, {
+      descricao: `Excluiu o plano agrupador "${r.nome}" (os centros voltam a seguir o Plano Global: ${await nomesCentros(
+        empresaId,
+        centros.map((x) => x.centro_id)
+      )}).`,
+      detalhes: { grupo_id: grupoId, centros: centros.map((x) => x.centro_id) },
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
 async function resumo(req, res, next) {
   try {
     res.json(await service.resumo(empresaIdSchema.parse(req.params.empresaId)));
@@ -143,11 +247,11 @@ async function resumo(req, res, next) {
   }
 }
 
-// GET /:empresaId/excel?centro= — o .xlsx espelho da tabela do plano aberto (sem centro = Global).
+// GET /:empresaId/excel?centro=&grupo= — o .xlsx espelho da tabela do plano aberto (sem os dois = Global).
 async function exportarExcel(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
-    const { buffer, nome } = await excel.gerar(empresaId, centroSchema.parse(req.query.centro), req.user.id);
+    const { buffer, nome } = await excel.gerar(empresaId, planoDe(req.query), req.user.id);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="plano-de-contas-dre.xlsx"; filename*=UTF-8''${encodeURIComponent(nome)}`);
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
@@ -157,4 +261,4 @@ async function exportarExcel(req, res, next) {
   }
 }
 
-module.exports = { list, update, listVersoes, criarVersao, excluirVersao, resumo, exportarExcel };
+module.exports = { list, update, listVersoes, criarVersao, excluirVersao, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo, exportarExcel };

@@ -14,6 +14,10 @@ const contaExiste = 'EXISTS (SELECT 1 FROM public.planos_financeiros_sienge p WH
 const CONFIG = [
   { tabela: 'dfc_mascaras', filtro: daEmpresa, restaura: true, pk: ['id'] },
   { tabela: 'dfc_plano_contas', filtro: daEmpresa, restaura: true, pk: ['empresa_id', 'sienge_id'], existe: contaExiste },
+  // Planos agrupadores (vários centros num plano com nome — dfc-plano-contas): antes das versões dos centros,
+  // que apontam pra eles (grupo_id).
+  { tabela: 'dfc_plano_contas_grupos', filtro: daEmpresa, restaura: true, pk: ['id'] },
+  { tabela: 'dfc_plano_contas_grupo_contas', filtro: daEmpresa, restaura: true, pk: ['empresa_id', 'grupo_id', 'sienge_id'], existe: contaExiste },
   {
     tabela: 'dfc_plano_contas_versoes',
     filtro: daEmpresa,

@@ -39,7 +39,13 @@ import SearchableSelect from '../../../components/SearchableSelect';
 import SeletorMes from '../../../components/SeletorMes';
 import { listEmpresas } from '../../../api/empresas.api';
 import { gerarPlano } from '../../../api/planosFinanceirosSienge.api';
-import { excluirVersaoPlanoDre, exportarPlanoDreExcel, listVersoesPlanoDre } from '../../../api/drePlanoContas.api';
+import {
+  excluirGrupoPlanoDre,
+  excluirVersaoPlanoDre,
+  exportarPlanoDreExcel,
+  listGruposPlanoDre,
+  listVersoesPlanoDre,
+} from '../../../api/drePlanoContas.api';
 import { exportarExcelDre } from '../../../api/dreExportacao.api';
 import { exportarCentrosDreExcel, listUnidadesDre } from '../../../api/dreCentros.api';
 import { exportarFinanceiroDreExcel } from '../../../api/dreFinanceiro.api';
@@ -57,6 +63,7 @@ import MascarasTab from './MascarasTab';
 import PlanoDeContasTab from './PlanoDeContasTab';
 import PlanosContasLista from './PlanosContasLista';
 import NovaVersaoPlanoModal from './NovaVersaoPlanoModal';
+import GrupoPlanoModal from './GrupoPlanoModal';
 import CentrosCustosTab from './CentrosCustosTab';
 import UnidadesTab from './UnidadesTab';
 import CorrecoesTab from './CorrecoesTab';
@@ -279,6 +286,10 @@ function DreGerencialConteudo() {
   // navegador funcionar. Sem `plano` = os cards.
   const confirm = useConfirm();
   const [versoesPlano, setVersoesPlano] = useState([]);
+  // Planos agrupadores (vários centros num plano com nome): `plano` = 'g<id>' na URL.
+  const [gruposPlano, setGruposPlano] = useState([]);
+  // Janela do agrupador: null, { grupo: null } (novo) ou { grupo } (editar).
+  const [grupoModal, setGrupoModal] = useState(null);
   const versaoPlano = searchParams.get('plano') || '';
   const [novaVersaoAberta, setNovaVersaoAberta] = useState(false);
   const [refreshTokenCardsPlano, setRefreshTokenCardsPlano] = useState(0);
@@ -287,11 +298,13 @@ function DreGerencialConteudo() {
   function carregarVersoesPlano() {
     if (!empresaId) {
       setVersoesPlano([]);
+      setGruposPlano([]);
       return Promise.resolve([]);
     }
-    return listVersoesPlanoDre(empresaId)
-      .then((lista) => {
+    return Promise.all([listVersoesPlanoDre(empresaId), listGruposPlanoDre(empresaId)])
+      .then(([lista, grupos]) => {
         setVersoesPlano(lista);
+        setGruposPlano(grupos);
         return lista;
       })
       .catch(() => []);
@@ -304,7 +317,27 @@ function DreGerencialConteudo() {
 
   // Plano de centro que não existe mais (excluído, ou link antigo): volta pros cards.
   const planoCentro = versaoPlano && versaoPlano !== 'global' ? versoesPlano.find((v) => String(v.centro_id) === versaoPlano) : null;
-  const planoAberto = versaoPlano === 'global' || Boolean(planoCentro);
+  const planoGrupo = /^g\d+$/.test(versaoPlano) ? gruposPlano.find((g) => `g${g.id}` === versaoPlano) : null;
+  const planoAberto = versaoPlano === 'global' || Boolean(planoCentro) || Boolean(planoGrupo);
+
+  async function excluirGrupoPlano() {
+    if (!planoGrupo) return;
+    const ok = await confirm({
+      title: 'Excluir plano agrupador',
+      description: `Excluir o plano agrupador ${planoGrupo.nome}? As classificações dele serão apagadas e os ${planoGrupo.centros.length} centro(s) dele voltam a seguir o plano Global.`,
+      confirmLabel: 'Excluir',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await excluirGrupoPlanoDre(empresaId, planoGrupo.id);
+      abrirPlano(null);
+      carregarVersoesPlano();
+      setRefreshTokenCardsPlano((n) => n + 1);
+    } catch (e) {
+      setErroPlanoContas(e.response?.data?.message || 'Não foi possível excluir o plano agrupador.');
+    }
+  }
 
   async function excluirVersaoPlano() {
     if (!planoCentro) return;
@@ -397,7 +430,7 @@ function DreGerencialConteudo() {
     setErroPlanoContas('');
     setExportandoPlano(true);
     try {
-      const { blob, nome } = await exportarPlanoDreExcel(empresaId, planoCentro?.centro_id ?? null);
+      const { blob, nome } = await exportarPlanoDreExcel(empresaId, { centroId: planoCentro?.centro_id ?? null, grupoId: planoGrupo?.id ?? null });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -971,6 +1004,28 @@ function DreGerencialConteudo() {
           {abaAtiva === 'plano-de-contas' && planoAberto && (
             <div className="flex shrink-0 flex-col items-end gap-1.5">
               <div className="flex shrink-0 items-center gap-2">
+                {planoGrupo && !somenteLeitura && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setGrupoModal({ grupo: planoGrupo })}
+                      title="Editar agrupador (nome e centros de custo)"
+                      aria-label="Editar agrupador"
+                      className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800"
+                    >
+                      <PencilLine size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={excluirGrupoPlano}
+                      title="Excluir o plano agrupador (os centros dele voltam a seguir o Global)"
+                      aria-label="Excluir plano agrupador"
+                      className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </>
+                )}
                 {planoCentro && !somenteLeitura && (
                   <button
                     type="button"
@@ -1250,7 +1305,8 @@ function DreGerencialConteudo() {
               refreshToken={refreshTokenPlanoContas}
               onTotal={setTotalPlanoContas}
               centroVersao={planoCentro ? planoCentro.centro_id : null}
-              tituloPlano={planoCentro ? planoCentro.name : 'Global'}
+              grupoVersao={planoGrupo ? planoGrupo.id : null}
+              tituloPlano={planoGrupo ? planoGrupo.nome : planoCentro ? planoCentro.name : 'Global'}
               onVoltar={() => {
                 abrirPlano(null);
                 setRefreshTokenCardsPlano((n) => n + 1);
@@ -1261,6 +1317,7 @@ function DreGerencialConteudo() {
               empresaId={empresaId}
               onAbrir={abrirPlano}
               onNovo={somenteLeitura ? null : () => setNovaVersaoAberta(true)}
+              onNovoGrupo={somenteLeitura ? null : () => setGrupoModal({ grupo: null })}
               refreshToken={refreshTokenCardsPlano}
             />
           ))}
@@ -1272,10 +1329,26 @@ function DreGerencialConteudo() {
         onClose={() => setNovaVersaoAberta(false)}
         empresaId={empresaId}
         versoes={versoesPlano}
+        grupos={gruposPlano}
         onCriada={(criada) => {
           setNovaVersaoAberta(false);
           setRefreshTokenCardsPlano((n) => n + 1);
           carregarVersoesPlano().then(() => abrirPlano(String(criada.centro_id)));
+        }}
+      />
+
+      <GrupoPlanoModal
+        open={Boolean(grupoModal)}
+        onClose={() => setGrupoModal(null)}
+        empresaId={empresaId}
+        grupo={grupoModal?.grupo || null}
+        versoes={versoesPlano}
+        grupos={gruposPlano}
+        onSalvo={(salvo) => {
+          setGrupoModal(null);
+          setRefreshTokenCardsPlano((n) => n + 1);
+          setRefreshTokenPlanoContas((n) => n + 1);
+          carregarVersoesPlano().then(() => abrirPlano(`g${salvo.id}`));
         }}
       />
     </div>
