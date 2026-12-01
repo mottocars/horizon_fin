@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Boxes, Search } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import Button from '../../../components/Button';
 import SearchableSelect from '../../../components/SearchableSelect';
-import { listCentrosCustoDre } from '../../../api/dreCentros.api';
+import { listUnidadesDre } from '../../../api/dreCentros.api';
 import { criarGrupoPlanoDre, editarGrupoPlanoDre } from '../../../api/drePlanoContas.api';
 
-// Plano agrupador da aba Plano de Contas da DRE (mesma janela de DfcConstrutoras/GrupoPlanoModal.jsx) (pedido de 01/12/2026): um plano com nome (ex.: "Administrativo") seguido
-// pelos centros marcados aqui. Cada centro segue um plano só, então a lista mostra os centros com "Realiza DRE"
-// que não têm plano próprio nem estão em outro agrupador (os deste agrupador aparecem marcados).
-// `grupo`: o agrupador sendo editado ({ id, nome, centros }) — sem ele, cria um novo (com "Começar a partir de").
-// `versoes` / `grupos`: os planos próprios e os agrupadores que já existem (pra lista e pra cópia).
+// Plano agrupador da aba Plano de Contas da DRE (mesma janela de DfcConstrutoras/GrupoPlanoModal.jsx, pedido de
+// 01/12/2026): um plano com nome (ex.: "Administrativo") seguido pelos centros marcados aqui. Na DRE a lista vem
+// juntada pelos Agrupadores da aba Centros Custos (uma obra só — listUnidadesDre): marcar o agrupador põe todos
+// os centros dele no plano; na DFC é centro a centro. Cada centro segue um plano só, então só aparecem as
+// unidades com "Realiza DRE" cujos centros não têm plano próprio nem estão em outro plano agrupador (as deste
+// plano aparecem marcadas).
+// `grupo`: o plano agrupador sendo editado ({ id, nome, centros }) — sem ele, cria um novo (com "Começar a partir
+// de"). `versoes` / `grupos`: os planos próprios e os agrupadores que já existem (pra lista e pra cópia).
 export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null, versoes = [], grupos = [], onSalvo }) {
   const editando = Boolean(grupo);
-  const [centros, setCentros] = useState([]);
+  const [unidades, setUnidades] = useState([]);
   const [nome, setNome] = useState('');
+  // Os centros (sienge_id) do plano — marcar uma unidade põe/tira todos os centros dela.
   const [marcados, setMarcados] = useState([]);
   const [busca, setBusca] = useState('');
   const [copiarDe, setCopiarDe] = useState('global');
@@ -32,30 +36,38 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
       ...versoes.map((v) => v.centro_id),
       ...grupos.filter((g) => g.id !== grupo?.id).flatMap((g) => g.centros.map((c) => c.centro_id)),
     ]);
-    const deste = new Set((grupo?.centros || []).map((c) => c.centro_id));
-    listCentrosCustoDre(empresaId)
+    listUnidadesDre(empresaId)
       .then((lista) =>
-        setCentros(
+        setUnidades(
           lista
-            .filter((c) => deste.has(c.sienge_id) || (c.realiza_dre && !ocupados.has(c.sienge_id)))
+            .filter((u) => u.centros.every((id) => !ocupados.has(id)))
             .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
         )
       )
-      .catch(() => setCentros([]));
+      .catch(() => setUnidades([]));
   }, [open, empresaId, grupo, versoes, grupos]);
 
+  const marcadosSet = useMemo(() => new Set(marcados), [marcados]);
+  const estado = (u) => {
+    const n = u.centros.filter((id) => marcadosSet.has(id)).length;
+    return n === 0 ? 'nao' : n === u.centros.length ? 'sim' : 'parte';
+  };
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return termo ? centros.filter((c) => `${c.sienge_id} ${c.name}`.toLowerCase().includes(termo)) : centros;
-  }, [centros, busca]);
-  const marcadosSet = useMemo(() => new Set(marcados), [marcados]);
-  const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((c) => marcadosSet.has(c.sienge_id));
+    if (!termo) return unidades;
+    return unidades.filter((u) =>
+      [u.name, u.apelido, ...(u.membros || []).flatMap((m) => [m.id, m.nome, m.rotulo])].join(' ').toLowerCase().includes(termo)
+    );
+  }, [unidades, busca]);
+  const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((u) => estado(u) === 'sim');
+  const unidadesMarcadas = unidades.filter((u) => estado(u) !== 'nao').length;
 
-  function alternar(id) {
-    setMarcados((atual) => (atual.includes(id) ? atual.filter((x) => x !== id) : [...atual, id]));
+  function alternar(u) {
+    const tirar = estado(u) === 'sim';
+    setMarcados((atual) => (tirar ? atual.filter((id) => !u.centros.includes(id)) : [...new Set([...atual, ...u.centros])]));
   }
   function alternarVisiveis() {
-    const ids = visiveis.map((c) => c.sienge_id);
+    const ids = visiveis.flatMap((u) => u.centros);
     setMarcados((atual) => (todosVisiveisMarcados ? atual.filter((id) => !ids.includes(id)) : [...new Set([...atual, ...ids])]));
   }
 
@@ -95,7 +107,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
       <div className="space-y-4">
         <p className="text-xs leading-relaxed text-gray-500">
           Os centros marcados passam a seguir este plano. Os demais continuam no Global (ou no plano próprio que já
-          tiverem).
+          tiverem). Os agrupadores da aba Centros Custos entram inteiros.
         </p>
         {erro && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{erro}</div>}
         <div>
@@ -113,7 +125,8 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
           <div className="mb-1 flex items-center justify-between">
             <label className="text-sm font-medium text-gray-700">Centros de custo</label>
             <span className="text-xs tabular-nums text-gray-500">
-              {marcados.length} selecionado{marcados.length === 1 ? '' : 's'}
+              {unidadesMarcadas} selecionado{unidadesMarcadas === 1 ? '' : 's'}
+              {marcados.length !== unidadesMarcadas ? ` (${marcados.length} centros)` : ''}
             </span>
           </div>
           <div className="relative">
@@ -122,7 +135,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
               type="text"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar centro..."
+              placeholder="Buscar centro ou agrupador..."
               className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100"
             />
           </div>
@@ -141,24 +154,43 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
             <div className="max-h-64 overflow-y-auto">
               {visiveis.length === 0 ? (
                 <p className="px-3 py-6 text-center text-xs text-gray-400">
-                  {centros.length ? 'Nenhum centro encontrado.' : 'Nenhum centro com Realiza DRE livre (sem plano próprio nem agrupador).'}
+                  {unidades.length ? 'Nenhum centro encontrado.' : 'Nenhum centro com Realiza DRE livre (sem plano próprio nem agrupador).'}
                 </p>
               ) : (
-                visiveis.map((c) => (
-                  <label
-                    key={c.sienge_id}
-                    className="flex cursor-pointer items-center gap-2.5 border-b border-gray-50 px-3 py-2 text-sm text-gray-700 last:border-b-0 hover:bg-gray-50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={marcadosSet.has(c.sienge_id)}
-                      onChange={() => alternar(c.sienge_id)}
-                      className="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100"
-                    />
-                    <span className="w-14 shrink-0 tabular-nums text-xs text-gray-400">{c.sienge_id}</span>
-                    <span className="truncate">{c.name}</span>
-                  </label>
-                ))
+                visiveis.map((u) => {
+                  const e = estado(u);
+                  const membros = u.membros || [];
+                  return (
+                    <label
+                      key={u.sienge_id}
+                      title={u.agrupador ? membros.map((m) => `${m.id} - ${m.nome}`).join('\n') : undefined}
+                      className="flex cursor-pointer items-center gap-2.5 border-b border-gray-50 px-3 py-2 text-sm text-gray-700 last:border-b-0 hover:bg-gray-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={e === 'sim'}
+                        ref={(el) => {
+                          if (el) el.indeterminate = e === 'parte';
+                        }}
+                        onChange={() => alternar(u)}
+                        className="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100"
+                      />
+                      {u.agrupador ? (
+                        <span className="flex w-14 shrink-0 justify-start text-gray-400">
+                          <Boxes size={14} />
+                        </span>
+                      ) : (
+                        <span className="w-14 shrink-0 tabular-nums text-xs text-gray-400">{u.sienge_id}</span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{u.name}</span>
+                      {u.agrupador && (
+                        <span className="shrink-0 text-[11px] text-gray-400">
+                          agrupador · {u.centros.length} centro{u.centros.length === 1 ? '' : 's'}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })
               )}
             </div>
           </div>

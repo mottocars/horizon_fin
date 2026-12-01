@@ -20,7 +20,7 @@ export function updateCentroCustoDre(empresaId, siengeId, patch) {
 // As unidades da DRE — cada agrupador (uma obra só, com o id do centro principal) e cada centro fora de
 // agrupador, só os com Realiza DRE, na ordem da aba — no mesmo formato da lista de centros (sienge_id, name,
 // apelido, natureza), pros filtros de centro da DRE e da Projeção. `agrupador`: o nome do agrupador (ou null);
-// `centros`: os centros dentro dele.
+// `centros`: os centros dentro dele; `membros`: [{ id, nome, rotulo, natureza }] deles.
 export function listUnidadesDre(empresaId) {
   return http.get(`/dre-centros/${empresaId}/unidades`).then((res) =>
     res.data.map((u) => ({
@@ -31,6 +31,7 @@ export function listUnidadesDre(empresaId) {
       realiza_dre: true,
       agrupador: u.agrupador,
       centros: u.centros,
+      membros: u.membros,
     }))
   );
 }

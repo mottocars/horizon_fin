@@ -407,12 +407,45 @@ async function excluirGrupo(empresaId, grupoId) {
   return { ok: true, nome: rows[0].nome };
 }
 
+// Os centros de um card juntados pelos Agrupadores da aba Centros Custos (dre_agrupadores — uma obra só na DRE):
+// [{ chave, nome, agrupador (bool), total (centros do agrupador), centros: [{ centro_id, name }] }], por nome. Centro
+// fora de agrupador = uma unidade só com ele. `mapa`: centro → { id, nome, total } do agrupador.
+async function mapaAgrupadores(empresaId) {
+  const { rows } = await pool.query(
+    `SELECT ac.centro_id, a.id, a.nome, count(*) OVER (PARTITION BY a.id)::int AS total
+       FROM dre_agrupadores_centros ac JOIN dre_agrupadores a ON a.id = ac.agrupador_id
+      WHERE ac.empresa_id = $1`,
+    [empresaId]
+  );
+  return new Map(rows.map((r) => [r.centro_id, { id: r.id, nome: r.nome, total: r.total }]));
+}
+function unidadesDe(centros, mapa) {
+  const lista = [];
+  const porAgrupador = new Map();
+  centros.forEach((c) => {
+    const a = mapa.get(c.centro_id);
+    if (!a) {
+      lista.push({ chave: `c${c.centro_id}`, nome: c.name, agrupador: false, total: 1, centros: [c] });
+      return;
+    }
+    if (!porAgrupador.has(a.id)) {
+      const u = { chave: `a${a.id}`, nome: a.nome, agrupador: true, total: a.total, centros: [] };
+      porAgrupador.set(a.id, u);
+      lista.push(u);
+    }
+    porAgrupador.get(a.id).centros.push(c);
+  });
+  return lista.sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+}
+
 // Resumo pros cards da aba Plano de Contas: o Global, cada agrupador e cada plano próprio, com quantas contas
 // analíticas estão classificadas (Máscara DRE ou NÃO ENTRA NA DRE — a linha só com a Origem Projeção não
 // conta), quantas têm Origem Projeção (`com_origem`; NÃO POSSUI ORIGEM conta como informada) e os centros que
 // seguem cada um (`centros`: [{ centro_id, name }]). No Global, os centros com "Realiza DRE" sem plano próprio
-// nem agrupador (`centros_seguindo` = quantos).
+// nem agrupador (`centros_seguindo` = quantos). `unidades`: os mesmos centros juntados pelos Agrupadores da aba
+// Centros Custos (unidadesDe) — é o que a tela mostra.
 async function resumo(empresaId) {
+  const mapa = await mapaAgrupadores(empresaId);
   const { rows: tot } = await pool.query(
     "SELECT count(*)::int AS analiticas FROM planos_financeiros_sienge WHERE empresa_id = $1 AND tp_conta <> 'T'",
     [empresaId]
@@ -448,14 +481,18 @@ async function resumo(empresaId) {
   const porGrupo = new Map(contas.map((r) => [r.grupo_id, r]));
   return {
     analiticas: tot[0].analiticas,
-    global: { ...g[0], centros_seguindo: seguem.length, centros: seguem },
+    global: { ...g[0], centros_seguindo: seguem.length, centros: seguem, unidades: unidadesDe(seguem, mapa) },
     grupos: grupos.map((x) => ({
       ...x,
+      unidades: unidadesDe(x.centros, mapa),
       com_mascara: porGrupo.get(x.id)?.com_mascara || 0,
       com_origem: porGrupo.get(x.id)?.com_origem || 0,
       atualizado_em: porGrupo.get(x.id)?.atualizado_em || null,
     })),
-    versoes: versoes.map((v) => ({ ...v, centros: [{ centro_id: v.centro_id, name: v.name }] })),
+    versoes: versoes.map((v) => {
+      const centros = [{ centro_id: v.centro_id, name: v.name }];
+      return { ...v, centros, unidades: unidadesDe(centros, mapa) };
+    }),
   };
 }
 
