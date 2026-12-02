@@ -7,7 +7,11 @@ import indiceCarregamento from '../assets/carregamento/quadros.json';
 //   <Carregamento />                         anel girando (o roxo corre em volta) — indicador comum
 //   <Carregamento abertura tamanho={220} />  a abertura do vídeo (logo → fumaça → anel) e depois o anel girando
 //   <Carregamento progresso={0.4} />         barra de progresso: os segmentos ficam roxos do topo até 40%
-//   <Carregamento texto="Carregando..." />   com legenda embaixo
+//   <Carregamento texto="Carregando..." />   com legenda embaixo (`rotulo`: só para leitor de tela)
+//   aoTerminarAbertura={fn}                  avisa quando a abertura acabou (ou foi pulada) — para quem quer
+//                                            esperar a animação inteira antes de seguir (ex.: Login com Horizon)
+//   esperarAbertura={ms}                     quanto esperar os quadros da abertura (tela limpa enquanto isso)
+//   preCarregarAbertura()                    baixa os quadros antes (cache do navegador), ex.: ao abrir a tela
 // O anel é DESENHADO (nítido em qualquer tamanho) com a geometria e as cores medidas no fim do vídeo; a
 // abertura são quadros do vídeo (frontend/scripts/video-carregamento.py → src/assets/carregamento/), baixados
 // só quando ela é usada. Se os quadros demoram a chegar, pula a abertura e fica só o anel. Com "reduzir
@@ -22,7 +26,7 @@ const atlasUrls = Object.entries(
 const SEGMENTOS = 24; // abaixo de 48 px, 12 (24 viram um anel liso em tamanho pequeno)
 const FRESTA = 3; // graus entre segmentos (com 12 segmentos, 6)
 const VELOCIDADE_ABERTURA = 2; // abertura 2× mais rápida que o vídeo (~3,4 s)
-const ESPERA_QUADROS = 400; // ms: se a abertura não carregou até aqui, fica só o anel
+const ESPERA_QUADROS = 400; // ms (padrão): se a abertura não carregou até aqui, fica só o anel
 const PASSAGEM = 300; // ms: esmaecimento do último quadro do vídeo para o anel desenhado
 
 const { anel: ANEL, palco: PALCO } = indiceCarregamento;
@@ -74,10 +78,33 @@ async function carregarBitmap(url) {
   return createImageBitmap(await resp.blob());
 }
 
-export default function Carregamento({ tamanho = 64, abertura = false, progresso = null, texto = null, className = '' }) {
+// Baixa os quadros da abertura para o cache do navegador (sem decodificar nem guardar na memória) —
+// chamar na tela de onde a abertura vai aparecer logo depois (o cache vale também para iframes do Horizon).
+let preCarregando = null;
+export function preCarregarAbertura() {
+  if (!preCarregando) {
+    preCarregando = Promise.all(atlasUrls.map((u) => fetch(u).then((r) => r.blob()))).catch(() => {
+      preCarregando = null;
+    });
+  }
+  return preCarregando;
+}
+
+export default function Carregamento({
+  tamanho = 64,
+  abertura = false,
+  progresso = null,
+  texto = null,
+  rotulo = null,
+  aoTerminarAbertura = null,
+  esperarAbertura = ESPERA_QUADROS,
+  className = '',
+}) {
   const canvasRef = useRef(null);
   const progressoRef = useRef(progresso);
   progressoRef.current = progresso;
+  const terminouRef = useRef(aoTerminarAbertura);
+  terminouRef.current = aoTerminarAbertura;
 
   // caixa: com abertura, a proporção do palco do vídeo (o anel fica onde o vídeo termina); sem, quadrada
   const largura = tamanho;
@@ -103,7 +130,14 @@ export default function Carregamento({ tamanho = 64, abertura = false, progresso
     let quadro = 0;
     let bitmaps = null;
     let inicioAbertura = null; // quando a abertura começou (null = sem abertura)
+    let aguardando = abertura && !parado && atlasUrls.length > 0; // esperando os quadros: tela limpa
     let inicioAnel = performance.now();
+    let avisou = false;
+    const avisar = () => {
+      if (avisou) return;
+      avisou = true;
+      terminouRef.current?.();
+    };
     const quadros = indiceCarregamento.quadros;
     const duracaoAbertura = (quadros.length / (indiceCarregamento.quadros_por_segundo * VELOCIDADE_ABERTURA)) * 1000;
 
@@ -123,6 +157,10 @@ export default function Carregamento({ tamanho = 64, abertura = false, progresso
     const passo = (agora) => {
       if (!vivo) return;
       ctx.clearRect(0, 0, W, H);
+      if (aguardando) {
+        quadro = requestAnimationFrame(passo);
+        return;
+      }
       const prog = progressoRef.current;
       if (inicioAbertura != null && bitmaps) {
         const t = agora - inicioAbertura;
@@ -141,15 +179,24 @@ export default function Carregamento({ tamanho = 64, abertura = false, progresso
         }
         inicioAbertura = null;
         inicioAnel = agora;
+        avisar();
       }
       const ponta = ANEL.roxo_ate + (parado ? 0 : ((agora - inicioAnel) / 1000) * ANEL.graus_por_s);
       desenharAnel(ctx, cx, cy, rExt, { ponta, progresso: prog, segmentos });
       if (!parado || prog != null) quadro = requestAnimationFrame(passo);
     };
 
+    let relogio = 0;
     if (abertura && !parado && atlasUrls.length) {
-      // a abertura só entra se os quadros chegarem logo; senão, fica o anel
-      const limite = performance.now() + ESPERA_QUADROS;
+      // a abertura só entra se os quadros chegarem logo; senão, fica o anel (e avisa que acabou)
+      const limite = performance.now() + esperarAbertura;
+      relogio = window.setTimeout(() => {
+        if (inicioAbertura == null) {
+          aguardando = false; // desiste: fica o anel
+          inicioAnel = performance.now();
+          avisar();
+        }
+      }, esperarAbertura + 20);
       Promise.all(atlasUrls.map(carregarBitmap))
         .then((b) => {
           if (!vivo) {
@@ -157,24 +204,29 @@ export default function Carregamento({ tamanho = 64, abertura = false, progresso
             return;
           }
           bitmaps = b;
-          if (performance.now() <= limite) inicioAbertura = performance.now();
+          if (performance.now() <= limite && !avisou) inicioAbertura = performance.now();
+          aguardando = false;
         })
-        .catch(() => {});
-    }
+        .catch(() => {
+          aguardando = false;
+          avisar();
+        });
+    } else avisar();
     quadro = requestAnimationFrame(passo);
     return () => {
       vivo = false;
+      window.clearTimeout(relogio);
       cancelAnimationFrame(quadro);
       bitmaps?.forEach((x) => x.close?.());
     };
-  }, [abertura, largura, altura]);
+  }, [abertura, largura, altura, esperarAbertura]);
 
   const pct = progresso != null ? Math.round(Math.max(0, Math.min(1, progresso)) * 100) : null;
   return (
     <div
       className={`inline-flex flex-col items-center gap-2 ${className}`}
       role={pct != null ? 'progressbar' : 'status'}
-      aria-label={texto || 'Carregando'}
+      aria-label={texto || rotulo || 'Carregando'}
       aria-valuenow={pct ?? undefined}
       aria-valuemin={pct != null ? 0 : undefined}
       aria-valuemax={pct != null ? 100 : undefined}

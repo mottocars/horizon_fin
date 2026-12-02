@@ -4,6 +4,7 @@ import { Loader2, Plug } from 'lucide-react';
 import { obterAplicativo } from '../../api/parceiros.api';
 import { LogoParceiro } from '../../layout/LojaAplicativos';
 import { useAplicativosInstalados } from '../../layout/AplicativosInstalados';
+import { preCarregarAbertura } from '../../components/Carregamento';
 
 // /aplicativos/:id — o aplicativo instalado (ícone do menu lateral) aberto dentro do Horizon, só com o
 // menu lateral (tela cheia, ver AppShell). Até a primeira conexão: página em branco com o ícone e o
@@ -20,6 +21,12 @@ export default function AplicativoPage() {
   const jaAberto = abertos.some((a) => a.id === Number(id));
   const [app, setApp] = useState(null);
   const [erro, setErro] = useState('');
+
+  // O Login com Horizon (dentro do iframe) mostra a abertura do Carregamento: os quadros já vão para o
+  // cache do navegador aqui, antes de o parceiro devolver o usuário para lá.
+  useEffect(() => {
+    preCarregarAbertura();
+  }, []);
 
   useEffect(() => {
     if (jaAberto) return;
