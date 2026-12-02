@@ -95,8 +95,9 @@ function motorDe(empresaId, orc) {
     const prep = await calculo.prepararMotor(empresaId, orc, { foto: orc.resultado });
     const regras = new Map(prep.motor.mascaras.map((x) => [x.id, exportacao.regraDa(x, prep.motor)]));
     const aliq = exportacao.aliquotas(prep.motor);
+    // Unidades do Sienge disponíveis na trava ou as cadastradas no assistente (obra sem unidade no Sienge).
     const c = prep.d.unidadesCentros.find((x) => x.id === orc.centro_id);
-    const naTrava = c ? calculo.unidadesNaTrava(c, prep.j.travaFim) : [];
+    const naTrava = prep.obra ? calculo.unidadesDaProjecao(c, prep.j.travaFim, orc.dados).unidades : [];
     return { ...prep, regras, aliquotaEm: aliq, naTrava, dm: { m: prep.motor, regras } };
   });
 }
@@ -117,6 +118,10 @@ function comoDaVenda(v, orc, naTrava) {
   const e = orc.dados?.unidades?.[v.chave];
   if (e && e.valor !== null && e.valor !== undefined && e.valor !== '') return 'valor informado no assistente';
   const u = naTrava.find((x) => x.chave === v.chave);
+  if (v.cadastrada || u?.cadastrada) {
+    const preco = u?.ticket ?? v.valor;
+    return `preço médio da tipologia ${u?.tipo || v.tipo || '—'} cadastrada no assistente${preco !== null && preco !== undefined ? ` (${brl(preco)})` : ''}`;
+  }
   if (!e && u?.venda_registrada) return `venda registrada no Sienge depois da trava (contrato de ${rotMes(u.venda_registrada.mes)})`;
   if (u?.venda_registrada && u.venda_registrada.valor !== null && (!e?.mes || e.mes === u.venda_registrada.mes)) return 'valor do contrato registrado no Sienge depois da trava';
   if (u?.ticket !== null && u?.ticket !== undefined) return `ticket médio do tipo ${u.tipo || '—'} (${brl(u.ticket)})`;
@@ -212,7 +217,7 @@ const guia = {
       '## O assistente (7 etapas)',
       '1. **Centro e ciclo**: o centro (precisa de "Realiza DRE" e do Tipo Obra/Administrativo na aba Centros Custos) e o ciclo (mês de início e de fim). Um orçamento por centro.',
       '2. **Histórico**: a DRE realizada do centro (a mesma tabela da aba DRE, anos em colunas) até a **trava** — que é o CORTE da versão da DRE (o último mês fechado), igual para todos os orçamentos. A projeção começa no mês seguinte.',
-      '3. **Vendas** (só obra): as unidades **disponíveis na trava** (sem contrato ativo nem permuta no fim do mês da trava — entram também as vendidas depois da trava, com a venda do Sienge sugerida, e as distratadas que voltaram ao estoque), com tipo, fração ideal, ticket médio do tipo (média dos contratos não cancelados do mesmo tipo) e valor editável. Informe o mês de venda de cada uma; atalhos: **ritmo fixo** (N unidades por mês a partir de um mês), **distribuir** (igual pelos meses), **limpar**; filtro por tipo; placar de unidades e valor.',
+      '3. **Vendas** (só obra): as unidades **disponíveis na trava** (sem contrato ativo nem permuta no fim do mês da trava — entram também as vendidas depois da trava, com a venda do Sienge sugerida, e as distratadas que voltaram ao estoque), com tipo, fração ideal, ticket médio do tipo (média dos contratos não cancelados do mesmo tipo) e valor editável. Informe o mês de venda de cada uma; atalhos: **ritmo fixo** (N unidades por mês a partir de um mês), **distribuir** (igual pelos meses), **limpar**; filtro por tipo; placar de unidades e valor. Obra **sem unidade disponível no Sienge** na trava: seletor **Unidades do Sienge | Unidades cadastradas** — em **Cadastrar unidades** lançam-se tipologias (nome, quantidade, preço médio e fração ideal por unidade) e o sistema gera as unidades (chave h…) com o mesmo fluxo; dá pra voltar às do Sienge sem perder o cadastro.',
       '4. **Custos da POC** (só obra): as linhas do Financeiro com % POC e a máscara do custo da POC de Receita, aberta por natureza (drilldown, fechado por padrão; Abrir/Fechar todas). Só **HORIZON - INFORMADO** é digitável; SIENGE - EMPRESARIAL e SIENGE - AGING vêm prontas. Menu da célula: replicar, distribuir, limpar. Resumo da obra: orçamento vigente, custo realizado, POC na trava e aviso de obra sem orçamento (POC 0 = receita não reconhecida). A **Correção Monetária** entra aqui se a linha tiver % POC (digitada mês a mês). Planilha só desta etapa e deste centro no rodapé.',
       '5. **POC**: a POC de Receita e de Despesa projetadas mês a mês (e a POC de Despesa líquida dos distratos), com os indicadores.',
       '6. **Demais contas**: as linhas do Financeiro sem % POC (despesas e receitas administrativas, financeiras…), na mesma grade; planilha da etapa no rodapé.',
@@ -248,6 +253,7 @@ const guia = {
       '- **Por que não consigo digitar uma natureza?** Só HORIZON - INFORMADO é digitável; SIENGE - EMPRESARIAL e SIENGE - AGING vêm do Sienge. Mude a Origem Projeção no Plano de Contas da DRE se precisar.',
       '- **Uma natureza não aparece no assistente.** Ela não tem Máscara DRE, é NÃO ENTRA NA DRE, está com NÃO POSSUI ORIGEM ou sem Origem Projeção no plano do centro.',
       '- **A unidade vendida depois da trava aparece?** Sim, como disponível na trava, com o mês e o valor do contrato sugeridos.',
+      '- **E obra sem unidade no Sienge?** Na etapa Vendas, "Cadastrar unidades": tipologias com quantidade, preço médio (vira o ticket) e fração ideal por unidade (informada; a tela avisa se a soma não fechar a fração que falta vender na trava — 100% quando o Sienge não tem nada). A escolha fica gravada no orçamento: se o Sienge passar a ter unidades, as cadastradas continuam valendo até o usuário voltar às do Sienge. dre_projecao_premissas mostra a fonte e as tipologias.',
       '- **Distratos futuros?** Não são projetados (estorno e receita de distrato só do realizado).',
       '- **Mudei a base do RET (Máscaras › Informar histórico) e o Projetado continua com o RET antigo.** Correto: o Projetado é a foto do dia em que o orçamento foi concluído, com a base que valia naquele dia; o realizado (coluna Valor) já usa a base nova. Para o Projetado usar a base nova, abra uma versão, conclua cada centro de novo e salve (dre_projecao_auditoria mostra "MUDOU" enquanto isso).',
       '- **Por que o Desvio do consolidado não usa todos os centros?** Para não comparar o realizado de um centro sem orçamento com projetado nenhum.',
@@ -340,7 +346,7 @@ async function orcamentoDoCentro(empresaId, a, ctx) {
 const premissasTool = {
   name: 'dre_projecao_premissas',
   description:
-    'O que entrou na projeção de UM centro depois da trava: as vendas projetadas (unidade, tipo, fração ideal, mês, valor e de onde veio o valor — informado, contrato do Sienge ou ticket médio), ' +
+    'O que entrou na projeção de UM centro depois da trava: as vendas projetadas (unidade, tipo, fração ideal, mês, valor e de onde veio o valor — informado, contrato do Sienge, ticket médio ou preço médio da tipologia cadastrada no assistente; com a fonte das unidades e as tipologias), ' +
     'o estoque que fica sem venda (unidades disponíveis na trava sem mês), as naturezas de cada linha da DRE por Origem Projeção (HORIZON - INFORMADO, SIENGE - EMPRESARIAL, SIENGE - AGING) mês a mês ' +
     'e a correção monetária digitada. Filtre por tipo, mês ou linha.',
   inputSchema: {
@@ -396,6 +402,18 @@ const premissasTool = {
           .map((u) => ({ unidade: u.unidade, tipo: u.tipo, fracao_ideal: r8(num(u.fracao_ideal)), ticket_medio_do_tipo: r2(u.ticket) })),
         disponiveis_na_trava: M.naTrava.length,
       };
+      // Obra sem unidade disponível no Sienge: as unidades foram cadastradas no assistente por tipologia.
+      const cadastradas = o.dados?.unidades_fonte === calculo.FONTE_UNIDADES.HORIZON;
+      out.vendas.fonte_unidades = cadastradas ? 'Cadastradas no assistente (tipologias)' : 'Sienge (unidades disponíveis na trava)';
+      if (cadastradas) {
+        out.vendas.tipologias = (Array.isArray(o.dados.tipologias) ? o.dados.tipologias : []).map((t) => ({
+          tipologia: t.nome,
+          quantidade: num(t.quantidade),
+          preco_medio: r2(num(t.preco)),
+          fracao_ideal_por_unidade: r8(num(t.fracao)),
+          fracao_ideal_total: r8(num(t.fracao) * num(t.quantidade)),
+        }));
+      }
     }
     if (tipo === 'todas' || tipo === 'naturezas') {
       const nats = M.naturezas.filter((n) => !alvoLinha || alvoLinha.has(n.mascara_id));

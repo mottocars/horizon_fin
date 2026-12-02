@@ -162,9 +162,12 @@ async function dadosProjecao(empresaId, { de, ate, m, projecao }) {
     // Um motor por centro (carrega o realizado dele até a trava) — em sequência, pra não afogar o pool.
     // eslint-disable-next-line no-await-in-loop
     const prep = mesesMem.length ? await calculoProjecao.prepararMotor(empresaId, orc, { foto: orc.resultado }) : null;
-    // As unidades disponíveis na trava (de onde veio o valor de cada venda projetada).
+    // As unidades disponíveis na trava — do Sienge ou as cadastradas no assistente (de onde veio o valor de cada
+    // venda projetada).
     const c = prep?.d.unidadesCentros.find((x) => x.id === orc.centro_id);
-    const naTrava = c ? new Map(calculoProjecao.unidadesNaTrava(c, j.travaFim).map((u) => [u.chave, u])) : new Map();
+    const naTrava = prep?.obra
+      ? new Map(calculoProjecao.unidadesDaProjecao(c, j.travaFim, orc.dados).unidades.map((u) => [u.chave, u]))
+      : new Map();
     orcamentos.push({ orc, foto: orc.resultado || {}, j, mesesMem, prep, naTrava });
   }
   return { fonte: f.fonte, versao: f.versao, avisos: f.avisos, orcamentos, mesAtual: hojeIso().slice(0, 7) };

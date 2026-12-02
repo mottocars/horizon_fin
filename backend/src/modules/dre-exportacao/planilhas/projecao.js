@@ -147,6 +147,10 @@ function comoDaVenda(v, orc, naTrava) {
   const e = orc.dados?.unidades?.[v.chave];
   if (e && e.valor !== null && e.valor !== undefined && e.valor !== '') return 'Valor informado no assistente';
   const u = naTrava.get(v.chave);
+  if (v.cadastrada || u?.cadastrada) {
+    const preco = u?.ticket ?? v.valor;
+    return `Preço médio da tipologia ${u?.tipo || v.tipo || '—'} cadastrada no assistente${preco !== null && preco !== undefined ? ` (${moedaBr(preco)})` : ''}`;
+  }
   const doContrato = u?.venda_registrada && (!e || !e.mes || e.mes === u.venda_registrada.mes);
   if (!e && u?.venda_registrada) return `Venda registrada no Sienge depois da trava (contrato de ${rotuloMes(`${u.venda_registrada.mes}-01`)})`;
   if (doContrato && u.venda_registrada.valor !== null) return 'Valor do contrato registrado no Sienge depois da trava';

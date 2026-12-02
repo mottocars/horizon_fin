@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
-import { CalendarRange, Eraser, Home, Repeat } from 'lucide-react';
+import { CalendarRange, Database, Eraser, Home, ListPlus, Pencil, Repeat, TriangleAlert } from 'lucide-react';
 import CelulaValor from './CelulaValor';
-import { mesesEntre, moeda, pct, rotuloMes, vendaDaUnidade } from './util';
+import TipologiasModal from './TipologiasModal';
+import { FONTE_UNIDADES, mesesEntre, moeda, pct, rotuloMes, unidadesAtivas, unidadesCadastradas, usaCadastradas, vendaDaUnidade } from './util';
+
+// Diferença aceita entre a fração cadastrada e a que falta vender na trava (0,01 ponto percentual).
+const TOLERANCIA_FRACAO = 0.0001;
 
 const CAMPO_MES =
   'h-7 rounded-md border px-1.5 text-xs tabular-nums outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
@@ -20,13 +24,42 @@ function Placar({ rotulo, valor, detalhe }) {
 // projetado até o fim do ciclo; valor vazio = ticket médio do tipo). Ferramentas: ritmo fixo (N por mês
 // a partir de um mês) e distribuição igual até um mês, nas selecionadas ou, sem seleção, nas sem mês;
 // limpar o mês das selecionadas.
-export default function EtapaVendas({ unidades, meses, dados, onDados }) {
+// Obra sem unidade disponível no Sienge na trava (pedido do usuário, 02/12/2026): seletor "Unidades do Sienge |
+// Unidades cadastradas" — as cadastradas saem das tipologias do rascunho (TipologiasModal; `dados.tipologias`,
+// `dados.unidades_fonte` = HORIZON) e seguem o mesmo fluxo. O seletor aparece com o Sienge vazio ou enquanto as
+// cadastradas estiverem valendo (se o Sienge passar a ter unidades, elas continuam até o usuário voltar).
+// `sienge`: as unidades do Sienge disponíveis na trava; `fracaoRestante`: a fração ideal que falta vender nela.
+export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses, dados, onDados }) {
   const [selecao, setSelecao] = useState(() => new Set());
   const [tipo, setTipo] = useState('');
   const [ritmo, setRitmo] = useState({ n: '1', de: meses[0] || '' });
   const [ate, setAte] = useState(meses[meses.length - 1] || '');
+  const [cadastrando, setCadastrando] = useState(false);
   const primeiro = meses[0];
   const ultimo = meses[meses.length - 1];
+  const cadastradas = usaCadastradas(dados);
+  const unidades = useMemo(() => unidadesAtivas(sienge, dados), [sienge, dados]);
+  const temTipologias = Array.isArray(dados?.tipologias) && dados.tipologias.length > 0;
+  const mostraSeletor = !sienge.length || cadastradas;
+
+  // Trocar a fonte só muda `unidades_fonte`: as tipologias e os meses das duas listas ficam guardados.
+  function escolherFonte(fonte) {
+    if (fonte === (cadastradas ? FONTE_UNIDADES.HORIZON : FONTE_UNIDADES.SIENGE)) return;
+    if (fonte === FONTE_UNIDADES.HORIZON && !temTipologias) {
+      setCadastrando(true);
+      return;
+    }
+    setSelecao(new Set());
+    setTipo('');
+    onDados({ ...dados, unidades_fonte: fonte });
+  }
+
+  function salvarTipologias({ tipologias, unidades: porChave }) {
+    setCadastrando(false);
+    setSelecao(new Set());
+    setTipo('');
+    onDados({ ...dados, unidades_fonte: FONTE_UNIDADES.HORIZON, tipologias, unidades: porChave });
+  }
 
   const tipos = useMemo(() => [...new Set(unidades.map((u) => u.tipo || '—'))].sort(), [unidades]);
   const linhas = useMemo(
@@ -85,24 +118,104 @@ export default function EtapaVendas({ unidades, meses, dados, onDados }) {
       return n;
     });
 
+  const nCadastradas = cadastradas ? unidades.length : unidadesCadastradas(dados).length;
+  const modal = (
+    <TipologiasModal
+      open={cadastrando}
+      onClose={() => setCadastrando(false)}
+      dados={dados}
+      fracaoRestante={fracaoRestante}
+      onSalvar={salvarTipologias}
+    />
+  );
+  const cabecalho = mostraSeletor && (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="grid grid-cols-2 rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="De onde vêm as unidades">
+        {[
+          [FONTE_UNIDADES.SIENGE, 'Unidades do Sienge', Database, sienge.length],
+          [FONTE_UNIDADES.HORIZON, 'Unidades cadastradas', ListPlus, nCadastradas],
+        ].map(([fonte, rotulo, Icone, n]) => {
+          const ativo = (fonte === FONTE_UNIDADES.HORIZON) === cadastradas;
+          return (
+            <button
+              key={fonte}
+              type="button"
+              onClick={() => escolherFonte(fonte)}
+              aria-pressed={ativo}
+              className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                ativo ? 'bg-primary-50 text-primary-700' : 'text-gray-500 hover:bg-gray-50'
+              }`}
+            >
+              <Icone size={14} /> {rotulo}
+              <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${ativo ? 'bg-white text-primary-700' : 'bg-gray-100 text-gray-500'}`}>{n}</span>
+            </button>
+          );
+        })}
+      </div>
+      {cadastradas && (
+        <button
+          type="button"
+          onClick={() => setCadastrando(true)}
+          className="flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+        >
+          <Pencil size={13} /> Editar tipologias
+        </button>
+      )}
+      {cadastradas && sienge.length > 0 && (
+        <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <TriangleAlert size={14} className="shrink-0" />
+          O Sienge agora tem {sienge.length} unidade(s) disponível(is) na trava. As cadastradas continuam valendo neste orçamento.
+          <button
+            type="button"
+            onClick={() => escolherFonte(FONTE_UNIDADES.SIENGE)}
+            className="ml-auto rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100"
+          >
+            Usar as do Sienge
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   if (!unidades.length) {
     return (
-      <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
-        <Home size={26} className="text-gray-300" />
-        <p className="text-sm text-gray-600">Nenhuma unidade disponível na trava.</p>
-        <p className="text-xs text-gray-400">A POC de Despesa segue com as vendas já realizadas.</p>
+      <div className="space-y-4 p-6">
+        {cabecalho}
+        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+          <Home size={26} className="text-gray-300" />
+          <p className="text-sm text-gray-600">{cadastradas ? 'Nenhuma unidade cadastrada.' : 'Nenhuma unidade do Sienge disponível na trava.'}</p>
+          <p className="text-xs text-gray-400">
+            Cadastre as unidades por tipologia para projetar as vendas. Sem vendas, a POC de Despesa segue com as vendas já realizadas.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCadastrando(true)}
+            className="mt-2 flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-primary-700"
+          >
+            <ListPlus size={15} /> Cadastrar unidades
+          </button>
+        </div>
+        {modal}
       </div>
     );
   }
 
   const alvoTexto = selecao.size ? `${selecao.size} selecionada(s)` : 'unidades sem mês';
+  const fracaoNaoFecha = cadastradas && fracaoRestante !== null && Math.abs(fracaoEstoque - fracaoRestante) > TOLERANCIA_FRACAO;
   return (
     <div className="space-y-4 p-6">
+      {cabecalho}
       <div className="flex gap-3">
         <Placar rotulo="Unidades com venda" valor={`${vendidas.length} de ${unidades.length}`} detalhe={foraDoPeriodo ? `${foraDoPeriodo} fora do período` : null} />
         <Placar rotulo="VGV projetado" valor={`R$ ${moeda(vgv)}`} />
-        <Placar rotulo="Fração ideal vendida" valor={pct(fracao, 4)} detalhe={`de ${pct(fracaoEstoque, 4)} em estoque`} />
+        <Placar rotulo="Fração ideal vendida" valor={pct(fracao, 4)} detalhe={`de ${pct(fracaoEstoque, 4)} ${cadastradas ? 'cadastrada' : 'em estoque'}`} />
       </div>
+      {fracaoNaoFecha && (
+        <p className="-mt-2 flex items-center gap-1.5 text-xs text-amber-700">
+          <TriangleAlert size={14} className="shrink-0" />A fração ideal cadastrada ({pct(fracaoEstoque, 4)}) não fecha o que falta vender na trava (
+          {pct(fracaoRestante, 4)}) — ajuste em Editar tipologias.
+        </p>
+      )}
 
       {/* Ferramentas de distribuição */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-2.5 text-xs text-gray-600">
@@ -182,7 +295,9 @@ export default function EtapaVendas({ unidades, meses, dados, onDados }) {
               <th className="sticky top-0 z-10 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 font-medium">Unidade</th>
               <th className="sticky top-0 z-10 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 font-medium">Tipo</th>
               <th className="sticky top-0 z-10 w-28 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 text-right font-medium">Fração ideal</th>
-              <th className="sticky top-0 z-10 w-36 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 text-right font-medium">Ticket médio</th>
+              <th className="sticky top-0 z-10 w-36 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 text-right font-medium">
+                {cadastradas ? 'Preço médio' : 'Ticket médio'}
+              </th>
               <th className="sticky top-0 z-10 w-40 border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 text-right font-medium">Valor de venda</th>
               <th className="sticky top-0 z-10 w-36 rounded-tr-lg border-b-2 border-blue-500 bg-blue-50 px-3 py-2.5 font-medium">Mês de venda</th>
             </tr>
@@ -224,7 +339,7 @@ export default function EtapaVendas({ unidades, meses, dados, onDados }) {
                   <td className="border-b border-gray-100 px-3 py-1">
                     <CelulaValor
                       sugestao
-                      title="Vazio = ticket médio do tipo (ou o valor da venda registrada)"
+                      title={cadastradas ? 'Vazio = preço médio da tipologia' : 'Vazio = ticket médio do tipo (ou o valor da venda registrada)'}
                       valor={informado}
                       placeholder={u.venda_registrada?.valor ? moeda(u.venda_registrada.valor) : u.ticket ? moeda(u.ticket) : '—'}
                       onCommit={(v) => gravar([{ chave: u.chave, valor: v }])}
@@ -248,6 +363,7 @@ export default function EtapaVendas({ unidades, meses, dados, onDados }) {
           </tbody>
         </table>
       </div>
+      {modal}
     </div>
   );
 }

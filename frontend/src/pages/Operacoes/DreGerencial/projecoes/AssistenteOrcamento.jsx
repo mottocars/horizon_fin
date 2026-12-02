@@ -37,7 +37,7 @@ import GradeContas from './GradeContas';
 import EtapaPoc from './EtapaPoc';
 import EtapaConclusao from './EtapaConclusao';
 import ImportarPlanilhaModal from './ImportarPlanilhaModal';
-import { baixarArquivo, mensagemDeErro, mesDeHoje, rotuloMesLongo, somarMeses, vendaDaUnidade } from './util';
+import { baixarArquivo, mensagemDeErro, mesDeHoje, rotuloMesLongo, somarMeses, unidadesAtivas, vendaDaUnidade } from './util';
 
 const ETAPAS = [
   { id: 'centro', rotulo: 'Centro e ciclo', icone: Building2 },
@@ -301,7 +301,7 @@ export default function AssistenteOrcamento({ empresaId, orcamentoId = null, cen
         if (!trava || trava < min || trava > max) setErro(`Escolha a trava entre ${rotuloMesLongo(min)} e ${rotuloMesLongo(max)}.`);
         else await irPara(etapas[indice + 1].id);
       } else if (etapa === 'vendas') {
-        const fora = (cache.vendas?.unidades || []).filter((u) => {
+        const fora = unidadesAtivas(cache.vendas?.unidades, dados).filter((u) => {
           const { mes } = vendaDaUnidade(u, dados);
           return mes && (mes < inicioProjecao || mes > form.cicloFim);
         }).length;
@@ -356,7 +356,7 @@ export default function AssistenteOrcamento({ empresaId, orcamentoId = null, cen
     const v = cache.vendas;
     conteudo =
       v && v.chave === chaveJanela ? (
-        <EtapaVendas unidades={v.unidades} meses={v.meses} dados={dados} onDados={onDados} />
+        <EtapaVendas sienge={v.unidades} fracaoRestante={v.fracao_restante} meses={v.meses} dados={dados} onDados={onDados} />
       ) : (
         carregandoEtapa('Buscando as unidades disponíveis…')
       );

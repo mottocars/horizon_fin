@@ -78,6 +78,44 @@ export function vendaDaUnidade(u, dados) {
   return { mes, valor: informado ?? u.venda_registrada?.valor ?? u.ticket ?? 0, informado };
 }
 
+// Unidades cadastradas no assistente (obra sem unidade disponível no Sienge na trava) — mesma regra do backend
+// (dre-projecoes/calculo.js::unidadesCadastradas): cada tipologia { id, nome, quantidade, preco, fracao } vira
+// `quantidade` unidades com a chave `h{id}-{n}`, tipo = nome, ticket = preço médio, fração ideal por unidade.
+export const FONTE_UNIDADES = { SIENGE: 'SIENGE', HORIZON: 'HORIZON' };
+export const MAX_POR_TIPOLOGIA = 1000;
+const MAX_CADASTRADAS = 5000;
+
+export function unidadesCadastradas(dados) {
+  const lista = [];
+  (Array.isArray(dados?.tipologias) ? dados.tipologias : []).forEach((t) => {
+    const nome = String(t?.nome ?? '').trim();
+    const qtd = Number(t?.quantidade);
+    const preco = t?.preco === null || t?.preco === undefined || t?.preco === '' ? null : Number(t.preco);
+    const fracao = t?.fracao === null || t?.fracao === undefined || t?.fracao === '' ? null : Number(t.fracao);
+    if (!nome || t?.id === null || t?.id === undefined || !Number.isInteger(qtd) || qtd < 1 || qtd > MAX_POR_TIPOLOGIA) return;
+    if ((preco !== null && !(preco >= 0)) || (fracao !== null && !(fracao >= 0))) return;
+    const digitos = Math.max(2, String(qtd).length);
+    for (let n = 1; n <= qtd && lista.length < MAX_CADASTRADAS; n += 1) {
+      lista.push({
+        chave: `h${t.id}-${n}`,
+        unit_id: null,
+        unidade: `${nome} ${String(n).padStart(digitos, '0')}`,
+        tipo: nome,
+        fracao_ideal: fracao,
+        ticket: preco === null ? null : Math.round(preco * 100) / 100,
+        venda_registrada: null,
+        cadastrada: true,
+      });
+    }
+  });
+  return lista;
+}
+
+export const usaCadastradas = (dados) => dados?.unidades_fonte === FONTE_UNIDADES.HORIZON;
+
+// A lista que vale na etapa Vendas: as cadastradas (fonte HORIZON) ou as do Sienge disponíveis na trava.
+export const unidadesAtivas = (sienge, dados) => (usaCadastradas(dados) ? unidadesCadastradas(dados) : sienge || []);
+
 // Baixa um arquivo (blob) com o nome dado.
 export function baixarArquivo(blob, nome) {
   const url = window.URL.createObjectURL(blob);

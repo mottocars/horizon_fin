@@ -287,7 +287,8 @@ async function layout(empresaId, usuarioId, opcoes = {}) {
   // Vendas
   const shV = novaAba(wb, ABA.vendas, COLUNAS.vendas, {
     titulo: 'Projeção da DRE — Vendas das unidades',
-    subtitulo: 'Unidades disponíveis na trava de cada obra. Valor vazio = ticket médio do tipo; mês vazio = não vendida no ciclo.',
+    subtitulo:
+      'Unidades disponíveis na trava de cada obra (do Sienge ou as cadastradas no assistente). Valor vazio = ticket médio do tipo (cadastradas: preço médio da tipologia); mês vazio = não vendida no ciclo.',
     filtros,
     gerado,
   });
@@ -295,8 +296,7 @@ async function layout(empresaId, usuarioId, opcoes = {}) {
   centros.forEach((c, i) => {
     if (c.natureza !== 'OBRA') return;
     const uc = unidadesCentros.find((x) => x.id === c.id);
-    if (!uc) return;
-    calculo.unidadesNaTrava(uc, janelas[i].travaFim).forEach((u) => {
+    calculo.unidadesDaProjecao(uc, janelas[i].travaFim, c.orc?.dados).unidades.forEach((u) => {
       const { mes } = calculo.vendaDaUnidade(u, c.orc?.dados);
       const informado = c.orc?.dados?.unidades?.[u.chave]?.valor ?? u.venda_registrada?.valor ?? null;
       const r = linha(
@@ -505,7 +505,9 @@ async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = f
       j,
       meses: new Set(j.meses),
       naturezas: porEtapa,
-      unidades: new Map((uc ? calculo.unidadesNaTrava(uc, j.travaFim) : []).map((u) => [u.chave, u])),
+      unidades: new Map(
+        (c.natureza === 'OBRA' ? calculo.unidadesDaProjecao(uc, j.travaFim, c.orc?.dados).unidades : []).map((u) => [u.chave, u])
+      ),
       valores: new Map(),
       vendas: new Map(),
     });

@@ -12,7 +12,8 @@ const agrupadores = require('../dre-agrupadores/agrupadores.service');
 //     monetária pelo vencimento, lançamentos do Financeiro pela emissão / data) — igual à DRE de hoje;
 //   - projetado, do mês seguinte à trava até o fim do ciclo:
 //       vendas      — as unidades disponíveis na trava com mês de venda (valor informado, ou o ticket
-//                     médio do tipo), cada uma com a fração ideal inteira;
+//                     médio do tipo), cada uma com a fração ideal inteira — ou, na obra sem unidade
+//                     disponível no Sienge, as cadastradas no assistente por tipologia (unidadesDaProjecao);
 //       naturezas   — das máscaras que calculam pelo Financeiro, pela Origem Projeção do plano de contas
 //                     do centro: HORIZON - INFORMADO (digitado), SIENGE - EMPRESARIAL (orçamento
 //                     empresarial do Sienge, última versão, no mês orçado — sem o prazo de desembolso
@@ -105,6 +106,7 @@ const chaveUnidade = (r) => (r.unit_id !== null && r.unit_id !== undefined ? `u$
 // voltaram ao estoque. Ticket médio do tipo = média dos contratos não cancelados do mesmo tipo no
 // empreendimento (a regra da aba Unidades).
 function unidadesNaTrava(c, travaFim) {
+  if (!c) return [];
   const { vendidas, distratadas, permuta, disponiveis } = c.clusters;
   const distratoEm = new Map(distratadas.map((d) => [d.chave.slice(1), d.data]));
   const ativaNaTrava = (v) => {
@@ -147,8 +149,65 @@ function unidadesNaTrava(c, travaFim) {
     .sort((a, b) => (a.unidade || '').localeCompare(b.unidade || '', 'pt-BR', { numeric: true }));
 }
 
+// Unidades cadastradas no assistente (pedido do usuário, 02/12/2026: obra sem unidade disponível no Sienge na
+// trava). `dados.tipologias` = [{ id, nome, quantidade, preco, fracao }] — fração ideal POR UNIDADE (0..1),
+// informada pelo usuário. Cada tipologia vira `quantidade` unidades com a chave `h{id}-{n}` (não colide com as
+// do Sienge, `u…`/`n…`: trocar de fonte preserva os meses das duas em `dados.unidades`), tipo = nome da
+// tipologia, ticket = preço médio. Tipologia inválida é ignorada; no máximo MAX_CADASTRADAS unidades.
+// Mesma regra no frontend (DreGerencial/projecoes/util.js::unidadesCadastradas).
+const MAX_POR_TIPOLOGIA = 1000;
+const MAX_CADASTRADAS = 5000;
+const FONTE_UNIDADES = { SIENGE: 'SIENGE', HORIZON: 'HORIZON' };
+
+function unidadesCadastradas(dados) {
+  const lista = [];
+  (Array.isArray(dados?.tipologias) ? dados.tipologias : []).forEach((t) => {
+    const nome = String(t?.nome ?? '').trim();
+    const qtd = Number(t?.quantidade);
+    const preco = t?.preco === null || t?.preco === undefined || t?.preco === '' ? null : Number(t.preco);
+    const fracao = t?.fracao === null || t?.fracao === undefined || t?.fracao === '' ? null : Number(t.fracao);
+    if (!nome || t?.id === null || t?.id === undefined || !Number.isInteger(qtd) || qtd < 1 || qtd > MAX_POR_TIPOLOGIA) return;
+    if ((preco !== null && !(preco >= 0)) || (fracao !== null && !(fracao >= 0))) return;
+    const digitos = Math.max(2, String(qtd).length);
+    for (let n = 1; n <= qtd && lista.length < MAX_CADASTRADAS; n += 1) {
+      lista.push({
+        chave: `h${t.id}-${n}`,
+        unit_id: null,
+        unidade: `${nome} ${String(n).padStart(digitos, '0')}`,
+        tipo: nome,
+        fracao_ideal: fracao,
+        ticket: preco === null ? null : Math.round(preco * 100) / 100,
+        venda_registrada: null,
+        cadastrada: true,
+      });
+    }
+  });
+  return lista;
+}
+
+// Fração ideal ocupada no fim do mês da trava (a mesma conta da POC de Despesa): vendas assinadas até a trava
+// (fração × participação) + permutas avaliadas até ela (sem data = desde sempre) − distratos até a trava.
+// Sem a análise de unidades do centro: 0.
+function fracaoOcupadaNaTrava(c, travaFim) {
+  if (!c) return 0;
+  const ate = (x) => x.data && x.data <= travaFim;
+  const vendas = c.clusters.vendidas.filter(ate).reduce((t, v) => t + num(v.fracao_ideal) * (v.participacao ?? 1), 0);
+  const permuta = c.clusters.permuta.filter((p) => !p.data || p.data <= travaFim).reduce((t, p) => t + num(p.fracao_ideal), 0);
+  const distratos = c.clusters.distratadas.filter(ate).reduce((t, d) => t + num(d.fracao_ideal) * (d.participacao ?? 1), 0);
+  return vendas + permuta - distratos;
+}
+
+// As unidades que a projeção pode vender: as cadastradas no assistente (`dados.unidades_fonte` = HORIZON — a
+// escolha gravada vale mesmo se o Sienge passar a ter unidades depois: o orçamento não muda sozinho) ou as
+// disponíveis no Sienge na trava.
+function unidadesDaProjecao(c, travaFim, dados) {
+  if (dados?.unidades_fonte === FONTE_UNIDADES.HORIZON) return { fonte: FONTE_UNIDADES.HORIZON, unidades: unidadesCadastradas(dados) };
+  return { fonte: FONTE_UNIDADES.SIENGE, unidades: unidadesNaTrava(c, travaFim) };
+}
+
 // Mês e valor de venda que valem pra uma unidade: o informado no rascunho; sem nada informado, a venda
-// registrada depois da trava (se houver). Valor vazio = o da venda registrada, senão o ticket médio.
+// registrada depois da trava (se houver). Valor vazio = o da venda registrada, senão o ticket médio (nas
+// cadastradas, o preço médio da tipologia).
 function vendaDaUnidade(u, dados) {
   const e = dados?.unidades?.[u.chave];
   const mes = e ? e.mes || null : u.venda_registrada?.mes || null;
@@ -157,15 +216,19 @@ function vendaDaUnidade(u, dados) {
   return { mes, valor };
 }
 
+// Etapa Vendas: as unidades do Sienge disponíveis na trava (`unidades`) e a fração ideal que falta vender nela
+// (`fracao_restante`, referência pra fração das unidades cadastradas). Qual lista vale (Sienge ou cadastradas)
+// a tela decide pelo `dados` do rascunho (gera as cadastradas com a mesma regra de unidadesCadastradas).
 async function unidades(empresaId, orc) {
   const j = janela(orc);
   const centro = await centroDe(empresaId, orc.centro_id);
-  if (centro.natureza !== 'OBRA') return { meses: j.meses, unidades: [] };
+  if (centro.natureza !== 'OBRA') return { meses: j.meses, unidades: [], fracao_restante: null };
   const [{ centros }, lista] = await Promise.all([unidadesService.listar(empresaId), agrupadores.unidades(empresaId)]);
   // Agrupador: as unidades de todos os centros dele, numa obra só (fração ideal com o peso de cada centro).
   const { unidadesCentros } = agrupadores.fundir({ unidadesCentros: centros, corr: [], custos: [], orcamentos: [] }, lista);
   const c = unidadesCentros.find((x) => x.id === orc.centro_id);
-  return { meses: j.meses, unidades: c ? unidadesNaTrava(c, j.travaFim) : [] };
+  const restante = Math.max(0, 1 - fracaoOcupadaNaTrava(c, j.travaFim));
+  return { meses: j.meses, unidades: unidadesNaTrava(c, j.travaFim), fracao_restante: Math.round(restante * 1e8) / 1e8 };
 }
 
 // ---------------------------------------------------------------- naturezas
@@ -349,14 +412,37 @@ async function prepararMotor(empresaId, orc, { foto = null } = {}) {
   const p = papeis(d.mascaras, d.cfg);
   const meses = new Set(j.meses);
 
-  // Vendas projetadas (só obra).
-  const c = d.unidadesCentros.find((x) => x.id === id);
+  // Vendas projetadas (só obra): das unidades do Sienge disponíveis na trava ou das cadastradas no assistente.
+  const doSienge = d.unidadesCentros.find((x) => x.id === id);
   const vendas = usarFoto
     ? foto.vendas.filter((v) => v.mes && meses.has(v.mes)).map((v) => ({ ...v, fracao_ideal: num(v.fracao_ideal), valor: num(v.valor) }))
-    : (obra && c ? unidadesNaTrava(c, j.travaFim) : [])
+    : (obra ? unidadesDaProjecao(doSienge, j.travaFim, orc.dados).unidades : [])
         .map((u) => ({ u, ...vendaDaUnidade(u, orc.dados) }))
         .filter((x) => x.mes && meses.has(x.mes))
-        .map(({ u, mes, valor }) => ({ chave: u.chave, unidade: u.unidade, tipo: u.tipo, fracao_ideal: num(u.fracao_ideal), mes, valor }));
+        .map(({ u, mes, valor }) => ({
+          chave: u.chave,
+          unidade: u.unidade,
+          tipo: u.tipo,
+          fracao_ideal: num(u.fracao_ideal),
+          mes,
+          valor,
+          ...(u.cadastrada ? { cadastrada: true } : {}),
+        }));
+  // Obra sem nada no Sienge (nenhuma unidade nem contrato): a análise de unidades não tem o centro — sem ele as
+  // vendas projetadas (das cadastradas) não entrariam no motor.
+  const c =
+    doSienge ||
+    (obra && vendas.length
+      ? {
+          id,
+          nome: centro.nome,
+          total_unidades: 0,
+          fracao_ideal: 0,
+          receita_distrato: 0,
+          despesa_distrato: 0,
+          clusters: { vendidas: [], distratadas: [], permuta: [], disponiveis: [] },
+        }
+      : null);
   const cortado = c
     ? {
         ...c,
@@ -408,7 +494,9 @@ async function prepararMotor(empresaId, orc, { foto = null } = {}) {
 
   const motor = demonstrativo.construir({
     ...d,
-    unidadesCentros: d.unidadesCentros.map((x) => (x.id === id ? cortado : x)).filter(Boolean),
+    unidadesCentros: doSienge
+      ? d.unidadesCentros.map((x) => (x.id === id ? cortado : x)).filter(Boolean)
+      : [...d.unidadesCentros, ...(cortado ? [cortado] : [])],
     corr: [...d.corr.filter((r) => r.data <= j.travaFim), ...correcao],
     custos: [...d.custos, ...custosProjetados],
   });
@@ -479,8 +567,12 @@ async function calcular(empresaId, orc, opcoes = {}) {
     niveis1: niveis1DaFoto(arvore, mensal),
     nivel2,
     poc: obra ? { trava: pocEm(j.trava), meses: j.meses.map(pocEm) } : null,
-    // O que entrou de cada origem (fica na versão salva).
+    // O que entrou de cada origem (fica na versão salva). Unidades cadastradas no assistente: a fonte e as
+    // tipologias que valeram (as vendas delas levam `cadastrada`).
     vendas,
+    ...(obra && orc.dados?.unidades_fonte === FONTE_UNIDADES.HORIZON
+      ? { unidades_fonte: FONTE_UNIDADES.HORIZON, tipologias: Array.isArray(orc.dados.tipologias) ? orc.dados.tipologias : [] }
+      : {}),
     naturezas: naturezas.map((n) => ({ natureza_id: n.natureza_id, nome: n.nome, mascara_id: n.mascara_id, origem: n.origem, valores: n.valores })),
     correcao: Object.fromEntries(correcao.map((x) => [x.data.slice(0, 7), x.valor])),
     // A DRE do orçamento mês a mês, nível 2, do primeiro lançamento do centro ao fim do ciclo: até a trava
@@ -615,7 +707,11 @@ module.exports = {
   mesAtual,
   primeiroMes,
   unidadesNaTrava,
+  unidadesCadastradas,
+  unidadesDaProjecao,
+  fracaoOcupadaNaTrava,
   vendaDaUnidade,
   papeis,
   ORIGEM,
+  FONTE_UNIDADES,
 };
