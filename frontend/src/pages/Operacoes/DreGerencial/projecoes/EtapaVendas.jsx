@@ -279,9 +279,11 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
           type="button"
           onClick={limpar}
           disabled={!selecao.size}
-          className={`${tipos.length > 1 ? '' : 'ml-auto'} flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50`}
+          title="Limpar o mês das selecionadas"
+          aria-label="Limpar o mês das selecionadas"
+          className={`${tipos.length > 1 ? '' : 'ml-auto'} flex items-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-50`}
         >
-          <Eraser size={13} /> Limpar mês
+          <Eraser size={14} />
         </button>
       </div>
 
