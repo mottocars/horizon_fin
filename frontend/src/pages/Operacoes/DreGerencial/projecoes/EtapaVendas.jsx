@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CalendarRange, Database, Eraser, Home, ListPlus, Pencil, Repeat, TriangleAlert } from 'lucide-react';
+import { CalendarDays, CalendarRange, Database, Eraser, Home, ListPlus, Pencil, Repeat, TriangleAlert } from 'lucide-react';
 import CelulaValor from './CelulaValor';
+import DistribuirMesModal from './DistribuirMesModal';
 import TipologiasModal from './TipologiasModal';
 import { FONTE_UNIDADES, mesesEntre, moeda, pct, rotuloMes, unidadesAtivas, unidadesCadastradas, usaCadastradas, vendaDaUnidade } from './util';
 
@@ -35,6 +36,9 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
   const [ritmo, setRitmo] = useState({ n: '1', de: meses[0] || '' });
   const [ate, setAte] = useState(meses[meses.length - 1] || '');
   const [cadastrando, setCadastrando] = useState(false);
+  // Distribuir por mês e tipologia: as linhas da última aplicação ficam enquanto a etapa estiver aberta.
+  const [distribuindoMes, setDistribuindoMes] = useState(false);
+  const [planoMes, setPlanoMes] = useState([]);
   const primeiro = meses[0];
   const ultimo = meses[meses.length - 1];
   const cadastradas = usaCadastradas(dados);
@@ -128,30 +132,35 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
       onSalvar={salvarTipologias}
     />
   );
-  const cabecalho = mostraSeletor && (
+  // Linha de cima: seletor da fonte (Sienge vazio ou cadastradas valendo), Editar tipologias e — com unidades na
+  // lista — Por mês e tipologia (ao lado de Editar; pedido do usuário, 02/12/2026).
+  const cabecalho = (comDistribuir) =>
+    (mostraSeletor || comDistribuir) && (
     <div className="flex flex-wrap items-center gap-3">
-      <div className="grid grid-cols-2 rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="De onde vêm as unidades">
-        {[
-          [FONTE_UNIDADES.SIENGE, 'Unidades do Sienge', Database, sienge.length],
-          [FONTE_UNIDADES.HORIZON, 'Unidades cadastradas', ListPlus, nCadastradas],
-        ].map(([fonte, rotulo, Icone, n]) => {
-          const ativo = (fonte === FONTE_UNIDADES.HORIZON) === cadastradas;
-          return (
-            <button
-              key={fonte}
-              type="button"
-              onClick={() => escolherFonte(fonte)}
-              aria-pressed={ativo}
-              className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                ativo ? 'bg-primary-50 text-primary-700' : 'text-gray-500 hover:bg-gray-50'
-              }`}
-            >
-              <Icone size={14} /> {rotulo}
-              <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${ativo ? 'bg-white text-primary-700' : 'bg-gray-100 text-gray-500'}`}>{n}</span>
-            </button>
-          );
-        })}
-      </div>
+      {mostraSeletor && (
+        <div className="grid grid-cols-2 rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="De onde vêm as unidades">
+          {[
+            [FONTE_UNIDADES.SIENGE, 'Unidades do Sienge', Database, sienge.length],
+            [FONTE_UNIDADES.HORIZON, 'Unidades cadastradas', ListPlus, nCadastradas],
+          ].map(([fonte, rotulo, Icone, n]) => {
+            const ativo = (fonte === FONTE_UNIDADES.HORIZON) === cadastradas;
+            return (
+              <button
+                key={fonte}
+                type="button"
+                onClick={() => escolherFonte(fonte)}
+                aria-pressed={ativo}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  ativo ? 'bg-primary-50 text-primary-700' : 'text-gray-500 hover:bg-gray-50'
+                }`}
+              >
+                <Icone size={14} /> {rotulo}
+                <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${ativo ? 'bg-white text-primary-700' : 'bg-gray-100 text-gray-500'}`}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {cadastradas && (
         <button
           type="button"
@@ -159,6 +168,16 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
           className="flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
         >
           <Pencil size={13} /> Editar tipologias
+        </button>
+      )}
+      {comDistribuir && (
+        <button
+          type="button"
+          onClick={() => setDistribuindoMes(true)}
+          title="Distribuir por mês e tipologia: unidades por mês, período e valor de cada tipologia"
+          className="flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+        >
+          <CalendarDays size={13} /> Por mês e tipologia
         </button>
       )}
       {cadastradas && sienge.length > 0 && (
@@ -180,7 +199,7 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
   if (!unidades.length) {
     return (
       <div className="space-y-4 p-6">
-        {cabecalho}
+        {cabecalho(false)}
         <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
           <Home size={26} className="text-gray-300" />
           <p className="text-sm text-gray-600">{cadastradas ? 'Nenhuma unidade cadastrada.' : 'Nenhuma unidade do Sienge disponível na trava.'}</p>
@@ -204,7 +223,7 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
   const fracaoNaoFecha = cadastradas && fracaoRestante !== null && Math.abs(fracaoEstoque - fracaoRestante) > TOLERANCIA_FRACAO;
   return (
     <div className="space-y-4 p-6">
-      {cabecalho}
+      {cabecalho(true)}
       <div className="flex gap-3">
         <Placar rotulo="Unidades com venda" valor={`${vendidas.length} de ${unidades.length}`} detalhe={foraDoPeriodo ? `${foraDoPeriodo} fora do período` : null} />
         <Placar rotulo="VGV projetado" valor={`R$ ${moeda(vgv)}`} />
@@ -257,35 +276,51 @@ export default function EtapaVendas({ sienge = [], fracaoRestante = null, meses,
           </button>
         </span>
         <span className="text-gray-400">em {alvoTexto}</span>
-        {tipos.length > 1 && (
-          <select
-            value={tipo}
-            onChange={(e) => {
-              setTipo(e.target.value);
-              setSelecao(new Set());
-            }}
-            className={`${CAMPO_MES} ml-auto border-gray-200 bg-white pr-7`}
-            title="Mostrar só um tipo de unidade"
+        <span className="ml-auto flex items-center gap-2">
+          {tipos.length > 1 && (
+            <select
+              value={tipo}
+              onChange={(e) => {
+                setTipo(e.target.value);
+                setSelecao(new Set());
+              }}
+              className={`${CAMPO_MES} border-gray-200 bg-white pr-7`}
+              title="Mostrar só um tipo de unidade"
+            >
+              <option value="">Todos os tipos</option>
+              {tipos.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={limpar}
+            disabled={!selecao.size}
+            title="Limpar o mês das selecionadas"
+            aria-label="Limpar o mês das selecionadas"
+            className="flex items-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-50"
           >
-            <option value="">Todos os tipos</option>
-            {tipos.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          type="button"
-          onClick={limpar}
-          disabled={!selecao.size}
-          title="Limpar o mês das selecionadas"
-          aria-label="Limpar o mês das selecionadas"
-          className={`${tipos.length > 1 ? '' : 'ml-auto'} flex items-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-50`}
-        >
-          <Eraser size={14} />
-        </button>
+            <Eraser size={14} />
+          </button>
+        </span>
       </div>
+      <DistribuirMesModal
+        open={distribuindoMes}
+        onClose={() => setDistribuindoMes(false)}
+        unidades={unidades}
+        dados={dados}
+        meses={meses}
+        linhasIniciais={planoMes}
+        onAplicar={({ alteracoes, linhas: novas }) => {
+          setDistribuindoMes(false);
+          setPlanoMes(novas);
+          setSelecao(new Set());
+          gravar(alteracoes);
+        }}
+      />
 
       <div className="rounded-lg border border-gray-200">
         <table className="w-full border-separate border-spacing-0 text-left text-xs">

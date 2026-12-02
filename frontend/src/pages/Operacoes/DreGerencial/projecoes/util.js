@@ -116,6 +116,44 @@ export const usaCadastradas = (dados) => dados?.unidades_fonte === FONTE_UNIDADE
 // A lista que vale na etapa Vendas: as cadastradas (fonte HORIZON) ou as do Sienge disponíveis na trava.
 export const unidadesAtivas = (sienge, dados) => (usaCadastradas(dados) ? unidadesCadastradas(dados) : sienge || []);
 
+// Distribuir por mês e tipologia (etapa Vendas, pedido do usuário, 02/12/2026): cada linha { tipo, de, ate, n, valor }
+// vende `n` unidades por mês da tipologia, de `de` a `ate` ('AAAA-MM'), pelo `valor` (null = mantém o valor da
+// unidade: ticket / preço médio). Só ocupa as unidades SEM mês de venda (as que já têm mês, inclusive a venda
+// registrada no Sienge depois da trava, ficam como estão), na ordem da tabela; linhas da mesma tipologia seguem na
+// ordem em que foram lançadas. Devolve as alterações (pro `gravar` da etapa), o resumo por linha (pedidas,
+// alocadas, VGV) e por tipologia (sem mês, alocadas, sobram).
+export function planoPorTipologia(unidades, dados, linhas) {
+  const fila = new Map();
+  unidades.forEach((u) => {
+    const v = vendaDaUnidade(u, dados);
+    if (v.mes) return;
+    const t = u.tipo || '—';
+    if (!fila.has(t)) fila.set(t, []);
+    fila.get(t).push({ u, valor: v.valor });
+  });
+  const usadas = new Map();
+  const alteracoes = [];
+  const porLinha = linhas.map((l) => {
+    const lista = fila.get(l.tipo) || [];
+    let i = usadas.get(l.tipo) || 0;
+    const meses = mesesEntre(l.de, l.ate);
+    let alocadas = 0;
+    let vgv = 0;
+    meses.forEach((mes) => {
+      for (let k = 0; k < l.n && i < lista.length; k += 1, i += 1) {
+        const { u, valor } = lista[i];
+        alteracoes.push({ chave: u.chave, mes, ...(l.valor !== null && l.valor !== undefined ? { valor: l.valor } : {}) });
+        vgv += l.valor ?? valor;
+        alocadas += 1;
+      }
+    });
+    usadas.set(l.tipo, i);
+    return { id: l.id, pedidas: meses.length * l.n, alocadas, vgv };
+  });
+  const porTipo = [...fila.entries()].map(([t, lista]) => ({ tipo: t, sem_mes: lista.length, alocadas: usadas.get(t) || 0, sobram: lista.length - (usadas.get(t) || 0) }));
+  return { alteracoes, porLinha, porTipo };
+}
+
 // Baixa um arquivo (blob) com o nome dado.
 export function baixarArquivo(blob, nome) {
   const url = window.URL.createObjectURL(blob);
