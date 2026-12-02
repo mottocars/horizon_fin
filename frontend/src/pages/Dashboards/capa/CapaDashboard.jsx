@@ -1,4 +1,6 @@
 import './capa.css';
+import PersonagemVivo from './PersonagemVivo';
+import PersonagemVideo from './PersonagemVideo';
 
 // Capa (Home) dos dashboards (pedido do usuário): fundo colorido facetado, o personagem low-poly no
 // canto esquerdo e o letreiro "Dashboards / <nome>". O menu de telas abre sozinho nesta tela (ver
@@ -7,6 +9,10 @@ import './capa.css';
 // estilo low-poly; o fundo se mexe (luz passando, triângulos acendendo, aura pulsando — ver capa.css).
 // - `imagem`: o personagem (quadrado, transparente, cortado embaixo).
 // - `nome`: a linha de baixo do letreiro.
+// - `vivo`: opcional — quadros do vídeo do personagem para ele acompanhar o mouse com a cabeça
+//   (PersonagemVivo.jsx); no lugar de `imagem`.
+// - `video`: opcional — vídeo do personagem que avança enquanto o mouse se mexe (PersonagemVideo.jsx);
+//   no lugar de `imagem`.
 // - `tema`: 'azul' (Econômico/Financeiro), 'verde' (Comercial) ou 'laranja' (Obra 360º) — as cores
 //   ficam em capa.css.
 
@@ -55,7 +61,7 @@ function gerarFacetas() {
 }
 const FACETAS = gerarFacetas();
 
-export default function CapaDashboard({ imagem, nome, tema = 'azul' }) {
+export default function CapaDashboard({ imagem, nome, tema = 'azul', vivo = null, video = null }) {
   return (
     <div className={`capa capa--${tema}`}>
       <svg className="capa__facetas" viewBox="0 0 1400 900" preserveAspectRatio="none" aria-hidden="true">
@@ -75,7 +81,13 @@ export default function CapaDashboard({ imagem, nome, tema = 'azul' }) {
 
       <div className="capa__personagem">
         <div className="capa__aura" aria-hidden="true" />
-        <img src={imagem} alt="" draggable="false" />
+        {vivo ? (
+          <PersonagemVivo config={vivo} />
+        ) : video ? (
+          <PersonagemVideo config={video} />
+        ) : (
+          <img src={imagem} alt="" draggable="false" />
+        )}
       </div>
 
       <div className="capa__titulo">

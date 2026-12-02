@@ -4,7 +4,7 @@ import { ChartGantt, Download, House, Loader2, LocateFixed, Maximize2, Minimize2
 import CabecalhoDashboard from '../CabecalhoDashboard';
 import ControlesDashboard from '../ControlesDashboard';
 import CapaDashboard from '../capa/CapaDashboard';
-import engenheiro from '../../../assets/dashboards/engenheiro-obras.webp';
+import { ENGENHEIRO_VIDEO } from '../capa/PersonagemVideo';
 import AvancoObras from './AvancoObras';
 import { listEmpresas } from '../../../api/empresas.api';
 import { exportarCronogramaExcel, listCronogramaCentros } from '../../../api/cronogramaCentros.api';
@@ -488,7 +488,7 @@ export default function CronogramasObrasDashboard() {
     <>
       {home ? (
         <div className="h-full w-full">
-          <CapaDashboard imagem={engenheiro} nome={NOME} tema="laranja" />
+          <CapaDashboard imagem={ENGENHEIRO_VIDEO.estatica} nome={NOME} tema="laranja" video={ENGENHEIRO_VIDEO} />
         </div>
       ) : telaAtiva === 'avancos' ? (
         <AvancoObras nome={NOME} />

@@ -13,7 +13,7 @@ import DetalhamentoPainel from './detalhamento/DetalhamentoPainel';
 import DrePainel from './dre/DrePainel';
 import GestaoMatricialPainel from './matricial/GestaoMatricialPainel';
 import CapaDashboard from '../capa/CapaDashboard';
-import executivo from '../../../assets/dashboards/executivo-financeiro.webp';
+import { PERSONAGEM_EXECUTIVO } from '../capa/PersonagemVivo';
 
 // Dashboards > Econômico Financeiro — a tela inteira é do dashboard (só o menu lateral fica, ver
 // AppShell.jsx): cabeçalho (nome do dashboard, título da tela e o contexto dos dados) e o conteúdo
@@ -99,7 +99,7 @@ export default function EconomicoFinanceiroPage() {
   return (
     <div className={home ? 'h-full w-full' : 'flex min-h-full w-full flex-col gap-3 p-5'}>
       {home ? (
-        <CapaDashboard imagem={executivo} nome="Econômico/Financeiro" tema="azul" />
+        <CapaDashboard imagem={PERSONAGEM_EXECUTIVO.estatica} nome="Econômico/Financeiro" tema="azul" vivo={PERSONAGEM_EXECUTIVO} />
       ) : telaAtiva === 'fluxo-caixa' ? (
         <FluxoCaixaPainel
           dashboard={NOME}

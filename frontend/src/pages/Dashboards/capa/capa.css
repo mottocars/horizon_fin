@@ -260,3 +260,51 @@
     opacity: 0.55;
   }
 }
+
+/* Personagem que acompanha o mouse (PersonagemVivo.jsx): o palco (recorte do vídeo, proporção vinda
+   do quadros.json) fica embaixo à esquerda do quadrado do personagem. Dentro dele: o corpo parado (a
+   imagem estática até os quadros carregarem, depois a placa sem a cabeça), com a sombra — calculada uma
+   vez só —, e por cima o canvas só da área da cabeça, onde o vídeo é "tocado" (sem filtro: redesenha
+   a cada quadro). */
+.capa__vivo {
+  position: absolute;
+  inset: 0;
+}
+.capa__palco {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+}
+.capa__palco > .capa__corpo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  filter: drop-shadow(0 18px 40px rgb(var(--sombra) / 0.35));
+}
+.capa__palco > .capa__cabeca {
+  position: absolute;
+}
+
+/* Personagem em vídeo que avança com o mouse (PersonagemVideo.jsx): palco com a altura do quadrado do
+   personagem, embaixo à esquerda; a largura passa do quadrado (a planta sai à direita). Dentro, a imagem
+   estática (até os quadros carregarem) e o canvas onde os quadros do vídeo são desenhados. */
+.capa__vivo .capa__palco-video {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+.capa__vivo .capa__palco-video > img,
+.capa__vivo .capa__palco-video > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  pointer-events: none;
+  filter: none;
+}
