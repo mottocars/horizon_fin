@@ -14,8 +14,10 @@ export const CHAVE_VOLTAR_LOGIN = 'horizon_voltar_apos_login';
 // hora, sem pergunta nenhuma. Sem login: vai ao login do Horizon e volta para cá.
 // Enquanto conecta (pedido do usuário, 02/12/2026): o Carregamento do sistema com a abertura (logo do
 // Horizon → fumaça → anel) no lugar do card "Horizon / Conectando ao …" — e a volta ao parceiro espera a
-// abertura terminar (~3,7 s); os quadros são pré-baixados em /aplicativos/:id (AplicativoPage) e esperados
-// até 2,5 s; se ela não puder rodar (quadros não chegaram, "reduzir movimento"), segue na hora.
+// abertura terminar (~2,7 s), no máximo 3 s depois da resposta (trava por relógio — em iframe oculto o laço de
+// desenho pausa); os quadros são pré-baixados em /aplicativos/:id (AplicativoPage) e esperados até 1,5 s.
+const LIMITE_ESPERA = 3000; // ms, depois da resposta do servidor
+
 export default function OAuthAutorizarPage() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -26,7 +28,14 @@ export default function OAuthAutorizarPage() {
   const pedido = useRef(false);
 
   useEffect(() => {
-    if (destino && aberturaPronta) window.location.replace(destino);
+    if (!destino) return undefined;
+    if (aberturaPronta) {
+      window.location.replace(destino);
+      return undefined;
+    }
+    // trava: nunca segura a conexão mais que isto depois da resposta, aconteça o que acontecer com a animação
+    const t = window.setTimeout(() => window.location.replace(destino), LIMITE_ESPERA);
+    return () => window.clearTimeout(t);
   }, [destino, aberturaPronta]);
 
   useEffect(() => {
@@ -68,8 +77,8 @@ export default function OAuthAutorizarPage() {
       <div className="flex min-h-screen items-center justify-center bg-app-bg p-4">
         <Carregamento
           abertura
-          tamanho={200}
-          esperarAbertura={2500}
+          tamanho={120}
+          esperarAbertura={1500}
           rotulo={aplicativo ? `Conectando ao ${aplicativo}…` : 'Conectando…'}
           aoTerminarAbertura={() => setAberturaPronta(true)}
         />

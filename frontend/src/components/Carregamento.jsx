@@ -25,7 +25,7 @@ const atlasUrls = Object.entries(
 
 const SEGMENTOS = 24; // abaixo de 48 px, 12 (24 viram um anel liso em tamanho pequeno)
 const FRESTA = 3; // graus entre segmentos (com 12 segmentos, 6)
-const VELOCIDADE_ABERTURA = 2; // abertura 2× mais rápida que o vídeo (~3,4 s)
+const VELOCIDADE_ABERTURA = 2.5; // abertura 2,5× mais rápida que o vídeo (~2,7 s)
 const ESPERA_QUADROS = 400; // ms (padrão): se a abertura não carregou até aqui, fica só o anel
 const PASSAGEM = 300; // ms: esmaecimento do último quadro do vídeo para o anel desenhado
 
@@ -114,6 +114,8 @@ export default function Carregamento({
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high'; // reduzir os quadros sem serrilhar
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(largura * dpr);
     canvas.height = Math.round(altura * dpr);
@@ -204,7 +206,12 @@ export default function Carregamento({
             return;
           }
           bitmaps = b;
-          if (performance.now() <= limite && !avisou) inicioAbertura = performance.now();
+          if (performance.now() <= limite && !avisou) {
+            inicioAbertura = performance.now();
+            // o aviso de fim vai por RELÓGIO (o laço de desenho pausa em iframe oculto/aba em segundo plano)
+            window.clearTimeout(relogio);
+            relogio = window.setTimeout(avisar, duracaoAbertura + PASSAGEM);
+          }
           aguardando = false;
         })
         .catch(() => {

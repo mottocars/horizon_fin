@@ -88,7 +88,7 @@ for a in range(0, len(usados), por_atlas):
         r, c = divmod(j, ATLAS_COLS)
         atlas[r * lh:(r + 1) * lh, c * lw:(c + 1) * lw] = recorte(quadros[i])
         lista.append({'atlas': a // por_atlas, 'x': c * lw, 'y': r * lh})
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(SAIDA, f'atlas-{a // por_atlas:02d}.webp'), quality=76, alpha_quality=80, method=6)
+    Image.fromarray(atlas, 'RGBA').save(os.path.join(SAIDA, f'atlas-{a // por_atlas:02d}.webp'), quality=90, alpha_quality=92, method=6)
 
 indice = {
     'palco': {'w': lw, 'h': lh},
