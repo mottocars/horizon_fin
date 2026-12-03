@@ -29,6 +29,15 @@ export function updateOrigemPlanoDre(empresaId, siengeId, origem, { centroId = n
     .then((res) => res.data);
 }
 
+// DE-PARA (troca em massa no plano aberto). `de`: { mascara, origem } com 'qualquer' | 'vazio' | valor (máscara
+// também 'nao_entra'); `para`: { mascara, origem } com 'manter' | 'vazio' | valor (máscara também 'nao_entra').
+// Devolve { alteradas }.
+export function deParaPlanoDre(empresaId, { de, para }, { centroId = null, grupoId = null } = {}) {
+  return http
+    .post(`/dre-plano-contas/${empresaId}/de-para`, { de, para, centro: centroId, grupo: grupoId })
+    .then((res) => res.data);
+}
+
 // Centros com versão própria do plano: [{ centro_id, name, criado_em, criado_por }].
 export function listVersoesPlanoDre(empresaId) {
   return http.get(`/dre-plano-contas/${empresaId}/versoes`).then((res) => res.data);

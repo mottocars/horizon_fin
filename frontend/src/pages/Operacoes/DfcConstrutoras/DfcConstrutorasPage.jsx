@@ -1145,10 +1145,10 @@ function DfcConstrutorasConteudo() {
                     onClick={() => setDeParaAberto(true)}
                     disabled={!empresaId || totalPlano === 0}
                     title="DE-PARA: trocar em massa a Máscara DFC e/ou a Origem Projeção das contas deste plano"
-                    className="flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-2 text-xs font-semibold text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    aria-label="DE-PARA"
+                    className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <ArrowRightLeft size={16} />
-                    DE-PARA
+                    <ArrowRightLeft size={18} />
                   </button>
                 )}
                 <button

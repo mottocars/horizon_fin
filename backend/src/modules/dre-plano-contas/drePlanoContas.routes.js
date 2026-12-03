@@ -21,6 +21,8 @@ router.get('/:empresaId/grupos', controller.listGrupos);
 router.post('/:empresaId/grupos', controller.criarGrupo);
 router.put('/:empresaId/grupos/:grupoId', controller.editarGrupo);
 router.delete('/:empresaId/grupos/:grupoId', controller.excluirGrupo);
+// DE-PARA: troca em massa da Máscara DRE / Origem Projeção no plano aberto.
+router.post('/:empresaId/de-para', controller.dePara);
 router.put('/:empresaId/:siengeId', controller.update);
 
 module.exports = router;

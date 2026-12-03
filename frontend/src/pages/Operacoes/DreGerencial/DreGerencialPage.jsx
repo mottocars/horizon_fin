@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ArrowRightLeft,
   BadgeCheck,
   BarChart3,
   CircleX,
@@ -317,6 +318,10 @@ function DreGerencialConteudo() {
   const planoCentro = versaoPlano && versaoPlano !== 'global' ? versoesPlano.find((v) => String(v.centro_id) === versaoPlano) : null;
   const planoGrupo = /^g\d+$/.test(versaoPlano) ? gruposPlano.find((g) => `g${g.id}` === versaoPlano) : null;
   const planoAberto = versaoPlano === 'global' || Boolean(planoCentro) || Boolean(planoGrupo);
+  // Janela do DE-PARA (troca em massa de Máscara DRE / Origem Projeção) do plano aberto — mora na aba
+  // (PlanoDeContasTab.jsx), que tem as contas carregadas pra prévia; fecha ao trocar de plano.
+  const [deParaAberto, setDeParaAberto] = useState(false);
+  useEffect(() => setDeParaAberto(false), [versaoPlano, empresaId]);
 
   async function excluirGrupoPlano() {
     if (!planoGrupo) return;
@@ -1034,6 +1039,18 @@ function DreGerencialConteudo() {
                     <Trash2 size={18} />
                   </button>
                 )}
+                {!somenteLeitura && (
+                  <button
+                    type="button"
+                    onClick={() => setDeParaAberto(true)}
+                    disabled={semEmpresa || totalPlanoContas === 0}
+                    title="DE-PARA: trocar em massa a Máscara DRE e/ou a Origem Projeção das contas deste plano"
+                    aria-label="DE-PARA"
+                    className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <ArrowRightLeft size={18} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={exportarPlanoExcel}
@@ -1305,6 +1322,8 @@ function DreGerencialConteudo() {
               centroVersao={planoCentro ? planoCentro.centro_id : null}
               grupoVersao={planoGrupo ? planoGrupo.id : null}
               tituloPlano={planoGrupo ? planoGrupo.nome : planoCentro ? planoCentro.name : 'Global'}
+              deParaAberto={deParaAberto && !somenteLeitura}
+              onFecharDePara={() => setDeParaAberto(false)}
               onVoltar={() => {
                 abrirPlano(null);
                 setRefreshTokenCardsPlano((n) => n + 1);

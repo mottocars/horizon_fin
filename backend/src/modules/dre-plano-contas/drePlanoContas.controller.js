@@ -130,6 +130,63 @@ async function update(req, res, next) {
   }
 }
 
+// DE-PARA: cada lado do DE é 'qualquer' | 'vazio' | valor (+ 'nao_entra' na máscara); cada lado do PARA é
+// 'manter' | 'vazio' | valor (+ 'nao_entra' na máscara).
+const deParaLado = (coringa, rotuloCampo) => ({
+  mascara: z.union([z.enum([coringa, 'vazio', 'nao_entra']), z.coerce.number().int().positive()], {
+    errorMap: () => ({ message: `Máscara DRE do ${rotuloCampo} inválida.` }),
+  }),
+  origem: z.enum([coringa, 'vazio', ...service.ORIGENS_PROJECAO], {
+    errorMap: () => ({ message: `Origem Projeção do ${rotuloCampo} inválida.` }),
+  }),
+});
+const deParaSchema = z.object({
+  de: z.object(deParaLado('qualquer', 'DE'), { required_error: 'Informe o DE.' }),
+  para: z.object(deParaLado('manter', 'PARA'), { required_error: 'Informe o PARA.' }),
+});
+
+// POST /:empresaId/de-para — troca em massa (service.dePara). Um carimbo só pra troca inteira, com as contas.
+async function dePara(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const { de, para } = deParaSchema.parse(req.body || {});
+    const plano = planoDe(req.body);
+    const r = await service.dePara(empresaId, { de, para }, plano);
+    if (r.alteradas.length) {
+      const nomes = await c.nomesMascaras([de.mascara, para.mascara].filter((v) => typeof v === 'number'));
+      const o = c.rotulo('origemProjecao');
+      const txtMascara = (v) => (v === 'vazio' ? '(vazio)' : v === 'nao_entra' ? 'NÃO ENTRA NA DRE' : c.txt(nomes.get(v)));
+      const lados = [];
+      if (de.mascara !== 'qualquer' || para.mascara !== 'manter') {
+        lados.push(
+          `Máscara DRE ${de.mascara === 'qualquer' ? '(qualquer)' : txtMascara(de.mascara)} → ${
+            para.mascara === 'manter' ? '(mantida)' : txtMascara(para.mascara)
+          }`
+        );
+      }
+      if (de.origem !== 'qualquer' || para.origem !== 'manter') {
+        const txtOrigem = (v) => (v === 'vazio' ? '(vazio)' : o(v));
+        lados.push(
+          `Origem Projeção ${de.origem === 'qualquer' ? '(qualquer)' : txtOrigem(de.origem)} → ${
+            para.origem === 'manter' ? '(mantida)' : txtOrigem(para.origem)
+          }`
+        );
+      }
+      const contas = await Promise.all(r.alteradas.slice(0, 30).map((x) => c.rotuloConta(empresaId, x.sienge_id)));
+      const resto = r.alteradas.length - contas.length;
+      await c.carimbar(req, {
+        descricao: `${await nomePlano(empresaId, plano)} › DE-PARA: ${lados.join('; ')} em ${r.alteradas.length} conta(s): ${contas.join(', ')}${
+          resto > 0 ? ` e mais ${resto}` : ''
+        }.`,
+        detalhes: { centro_id: plano.centroId ?? null, grupo_id: plano.grupoId ?? null, de, para, alteradas: r.alteradas },
+      });
+    }
+    res.json({ alteradas: r.alteradas.length });
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
 async function listVersoes(req, res, next) {
   try {
     res.json(await service.listVersoes(empresaIdSchema.parse(req.params.empresaId)));
@@ -243,4 +300,4 @@ async function exportarExcel(req, res, next) {
   }
 }
 
-module.exports = { list, update, listVersoes, excluirVersao, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo, exportarExcel };
+module.exports = { list, update, dePara, listVersoes, excluirVersao, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo, exportarExcel };

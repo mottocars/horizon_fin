@@ -184,6 +184,110 @@ async function update(empresaId, siengeId, patch, plano = {}) {
   }
 }
 
+// DE-PARA (botão no topo do plano aberto, pedido de 03/12/2026 — o mesmo da DFC, dfcPlanoContas.service.js::
+// dePara): troca em massa a Máscara DRE e/ou a Origem Projeção das contas do plano. `de` = { mascara, origem }
+// — o critério: 'qualquer' (não filtra), 'vazio' (em branco), 'nao_entra' (só máscara: NÃO ENTRA NA DRE) ou o
+// valor; as contas têm de bater nos dois. `para` = { mascara, origem }: 'manter', 'vazio' (limpa), 'nao_entra'
+// (só máscara) ou o valor. Só contas analíticas; a que já está igual ao PARA fica de fora. Linha que volta ao
+// padrão (sem máscara, sem "não entra" e sem origem) é apagada; no agrupador, replica nos centros na mesma
+// transação. Devolve { alteradas: [{ sienge_id, antes, depois }] }.
+async function dePara(empresaId, { de, para }, plano = {}) {
+  if (de.mascara === 'qualquer' && de.origem === 'qualquer') throw erro(400, 'Escolha ao menos um DE (Máscara DRE ou Origem Projeção).');
+  if (para.mascara === 'manter' && para.origem === 'manter') throw erro(400, 'Escolha ao menos um PARA (Máscara DRE ou Origem Projeção).');
+  if (typeof para.mascara === 'number') {
+    const { rows } = await pool.query('SELECT parent_id FROM dre_mascaras WHERE id = $1 AND empresa_id = $2', [para.mascara, empresaId]);
+    if (!rows[0]) throw erro(400, 'Máscara DRE do PARA não encontrada nesta empresa.');
+    if (rows[0].parent_id === null) throw erro(400, 'Escolha uma máscara DRE de nível 2 no PARA.');
+  }
+
+  const a = alvo(plano);
+  const base = a.chave(empresaId); // [$1] ou [$1, $2]
+  const n = base.length;
+  // Critério do DE (conta sem linha = sem máscara, sem "não entra" e sem origem). Só o valor escolhido vira
+  // parâmetro (o pg recusa parâmetro que não aparece na consulta).
+  const params = [...base];
+  let filtroMascara = 'TRUE';
+  if (de.mascara === 'vazio') filtroMascara = 'd.mascara_id IS NULL AND NOT COALESCE(d.nao_entra, FALSE)';
+  else if (de.mascara === 'nao_entra') filtroMascara = 'COALESCE(d.nao_entra, FALSE)';
+  else if (de.mascara !== 'qualquer') {
+    params.push(de.mascara);
+    filtroMascara = `d.mascara_id = $${params.length} AND NOT COALESCE(d.nao_entra, FALSE)`;
+  }
+  let filtroOrigem = 'TRUE';
+  if (de.origem === 'vazio') filtroOrigem = 'd.origem_projecao IS NULL';
+  else if (de.origem !== 'qualquer') {
+    params.push(de.origem);
+    filtroOrigem = `d.origem_projecao = $${params.length}`;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await exigirPlano(client, empresaId, plano, { escrita: true });
+    const juncao = a.coluna ? `AND d.${a.coluna} = $2` : '';
+    const { rows: candidatas } = await client.query(
+      `SELECT p.sienge_id, d.mascara_id, COALESCE(d.nao_entra, FALSE) AS nao_entra, d.origem_projecao
+         FROM planos_financeiros_sienge p
+         LEFT JOIN ${a.tabela} d ON d.empresa_id = p.empresa_id AND d.sienge_id = p.sienge_id ${juncao}
+        WHERE p.empresa_id = $1 AND p.tp_conta <> 'T' AND ${filtroMascara} AND ${filtroOrigem}
+        ORDER BY p.sienge_id`,
+      params
+    );
+    const novaMascara = (c) => {
+      if (para.mascara === 'manter') return { mascara_id: c.mascara_id, nao_entra: c.nao_entra };
+      if (para.mascara === 'vazio') return { mascara_id: null, nao_entra: false };
+      if (para.mascara === 'nao_entra') return { mascara_id: null, nao_entra: true };
+      return { mascara_id: para.mascara, nao_entra: false };
+    };
+    const novaOrigem = (c) => (para.origem === 'manter' ? c.origem_projecao : para.origem === 'vazio' ? null : para.origem);
+    const alteradas = candidatas
+      .map((c) => {
+        const antes = { mascara_id: c.mascara_id, nao_entra: c.nao_entra, origem_projecao: c.origem_projecao };
+        const depois = { ...novaMascara(c), origem_projecao: novaOrigem(c) };
+        return { sienge_id: c.sienge_id, antes, depois };
+      })
+      .filter(
+        (c) =>
+          c.antes.mascara_id !== c.depois.mascara_id ||
+          c.antes.nao_entra !== c.depois.nao_entra ||
+          c.antes.origem_projecao !== c.depois.origem_projecao
+      );
+
+    if (alteradas.length) {
+      const colunas = a.coluna ? `empresa_id, ${a.coluna}, sienge_id` : 'empresa_id, sienge_id';
+      const ids = alteradas.map((c) => c.sienge_id);
+      await client.query(
+        `INSERT INTO ${a.tabela} (${colunas}, ${CAMPOS})
+         SELECT ${base.map((_, i) => `$${i + 1}`).join(', ')}, x.sienge_id, x.mascara_id, x.nao_entra, x.origem_projecao
+           FROM unnest($${n + 1}::int[], $${n + 2}::int[], $${n + 3}::boolean[], $${n + 4}::text[])
+                AS x(sienge_id, mascara_id, nao_entra, origem_projecao)
+         ON CONFLICT (${colunas}) DO UPDATE
+           SET mascara_id = EXCLUDED.mascara_id, nao_entra = EXCLUDED.nao_entra, origem_projecao = EXCLUDED.origem_projecao`,
+        [
+          ...base,
+          ids,
+          alteradas.map((c) => c.depois.mascara_id),
+          alteradas.map((c) => c.depois.nao_entra),
+          alteradas.map((c) => c.depois.origem_projecao),
+        ]
+      );
+      await client.query(
+        `DELETE FROM ${a.tabela} WHERE ${a.filtro()} AND sienge_id = ANY($${n + 1}::int[])
+            AND mascara_id IS NULL AND NOT nao_entra AND origem_projecao IS NULL`,
+        [...base, ids]
+      );
+      if (plano.grupoId) await replicar(client, empresaId, plano.grupoId, { contas: ids });
+    }
+    await client.query('COMMIT');
+    return { alteradas };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 // Centros que têm plano PRÓPRIO (os que seguem um agrupador ficam em listGrupos) — só os com "Realiza DRE"
 // (aba Centros Custos): centro desmarcado some da tela (o plano dele fica guardado e volta se marcar de novo).
 async function listVersoes(empresaId) {
@@ -494,6 +598,7 @@ async function planoDoCentro(empresaId, centroId) {
 module.exports = {
   list,
   update,
+  dePara,
   listVersoes,
   excluirVersao,
   listGrupos,

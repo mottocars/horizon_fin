@@ -6,6 +6,7 @@ import { listContas } from '../../../api/planosFinanceirosSienge.api';
 import { listDreMascaras } from '../../../api/dreMascaras.api';
 import { listClassificacoesPlanoDre, updateClassificacaoPlanoDre, updateOrigemPlanoDre } from '../../../api/drePlanoContas.api';
 import SoLeitura from './SoLeitura';
+import DeParaPlanoModal from './DeParaPlanoModal';
 
 const LIMIT = 2000;
 
@@ -106,6 +107,8 @@ function montarArvore(contas) {
 // agrupador (vários centros) — os dois null = plano Global, que vale pra todos os centros sem outro plano.
 // Escolhido nos cards (PlanosContasLista.jsx).
 // `tituloPlano` / `onVoltar`: cabeçalho do editor (nome do plano aberto e volta pros cards).
+// `deParaAberto` / `onFecharDePara`: a janela do DE-PARA (botão no topo da página, DreGerencialPage.jsx) —
+// mora aqui porque a prévia usa as contas e classificações já carregadas.
 export default function PlanoDeContasTab({
   empresaId,
   search = '',
@@ -115,6 +118,8 @@ export default function PlanoDeContasTab({
   grupoVersao = null,
   tituloPlano = '',
   onVoltar,
+  deParaAberto = false,
+  onFecharDePara,
 }) {
   const [contas, setContas] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -226,6 +231,16 @@ export default function PlanoDeContasTab({
   }
 
   const arvore = useMemo(() => montarArvore(contas), [contas]);
+
+  // Contas analíticas pra prévia do DE-PARA.
+  const contasDePara = useMemo(
+    () =>
+      contas
+        .filter((c) => c.tp_conta !== 'T')
+        .sort((a, b) => String(a.sienge_id).localeCompare(String(b.sienge_id)))
+        .map((c) => ({ sienge_id: c.sienge_id, codigo: codigoFormatado(c), name: c.name })),
+    [contas]
+  );
 
   // Opções dos filtros de coluna — Máscara DRE com "NÃO INFORMADO" em primeiro.
   const opcoesFiltroConta = useMemo(
@@ -355,6 +370,26 @@ export default function PlanoDeContasTab({
           )}
         </div>
       )}
+
+      <DeParaPlanoModal
+        open={deParaAberto}
+        onClose={() => onFecharDePara?.()}
+        empresaId={empresaId}
+        centroId={centroVersao}
+        grupoId={grupoVersao}
+        tituloPlano={tituloPlano || 'Global'}
+        contas={contasDePara}
+        mascaras={classificacoes}
+        origens={origens}
+        opcoesMascara={opcoesMascara.filter((o) => o.value !== NAO_ENTRA)}
+        opcoesOrigem={ORIGENS_PROJECAO}
+        onAplicado={() => {
+          onFecharDePara?.();
+          setErroSalvar('');
+          setSalvoAlgumaVez(true);
+          carregar();
+        }}
+      />
 
       {erroSalvar && (
         <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600" role="status">
