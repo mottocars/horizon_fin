@@ -74,6 +74,13 @@ http.interceptors.response.use(
     const { config, response } = error;
     const isAuthEndpoint = config?.url?.includes('/auth/');
 
+    // 413: o arquivo enviado passou do limite do Nginx (a resposta é HTML, sem mensagem) — as telas mostravam só
+    // "Não foi possível…". Aqui vira uma mensagem que explica (lida em err.response.data.message).
+    if (response?.status === 413) {
+      response.data = { message: 'O arquivo é grande demais para o servidor aceitar. Avise o suporte para aumentar o limite de envio.' };
+      return Promise.reject(error);
+    }
+
     if (response?.status !== 401 || !config || config._retry || isAuthEndpoint) {
       if (response?.status === 401 && isAuthEndpoint) {
         limparSessaoEIrParaLogin();
