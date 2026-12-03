@@ -57,4 +57,13 @@ async function locaisUsuario(req, res, next) {
   }
 }
 
-module.exports = { registrar, metricas, locaisUsuario };
+// Menu ⭐ "Mais acessadas": só as telas do próprio usuário logado.
+async function minhasTelas(req, res, next) {
+  try {
+    res.json(await service.minhasTelas(req.user.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { registrar, metricas, locaisUsuario, minhasTelas };

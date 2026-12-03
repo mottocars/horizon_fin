@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSidebar } from './SidebarContext';
 import { useAuth } from '../auth/AuthContext';
 import { temAcessoATela } from '../utils/permissoes';
 import { useAplicativosInstalados } from './AplicativosInstalados';
 import { LogoParceiro } from './LojaAplicativos';
+import { getMinhasTelas } from '../api/logsAcesso.api';
+import { TELAS_SISTEMA } from '../config/telas';
 import {
   LayoutDashboard,
   Gauge,
@@ -39,10 +41,14 @@ import {
   Megaphone,
   Puzzle,
   UserCheck,
+  Star,
 } from 'lucide-react';
 
 const menuItems = [
   { type: 'link', label: 'Home', to: '/', icon: LayoutDashboard },
+  // ⭐ As 10 telas que o usuário mais abriu nos últimos 90 dias (logs_acesso, o mesmo registro do
+  // relatório Métricas de Uso). Abre como os grupos; a lista é buscada a cada vez que abre.
+  { type: 'maisAcessadas', label: 'Mais acessadas', icon: Star },
   {
     type: 'group',
     label: 'Dashboards',
@@ -108,6 +114,27 @@ const menuItems = [
   },
 ];
 
+const LIMITE_MAIS_ACESSADAS = 10;
+
+// Telas que o ⭐ Mais acessadas pode mostrar, com o nome e o ícone do menu: os itens do menu e as
+// integrações (abertas pelo hub). Fica de fora o que o histórico guarda mas não abre direto —
+// telas apagadas, detalhe de conta bancária, aplicativo instalado (sem o id).
+const CATALOGO_TELAS = (() => {
+  const mapa = new Map();
+  menuItems.forEach((item) => {
+    if (item.type === 'link' && item.to !== '/') mapa.set(item.to, { label: item.label, icon: item.icon, grupo: null });
+    if (item.type === 'group') {
+      item.children.forEach((child) =>
+        mapa.set(child.to, { label: child.label, icon: child.icon, image: child.image, grupo: item.label })
+      );
+    }
+  });
+  Object.entries(TELAS_SISTEMA).forEach(([to, tela]) => {
+    if (to.startsWith('/integracoes/') && !mapa.has(to)) mapa.set(to, { label: tela.title, icon: Plug, grupo: 'Integrações' });
+  });
+  return mapa;
+})();
+
 export default function Sidebar() {
   const location = useLocation();
   const { user } = useAuth();
@@ -117,6 +144,8 @@ export default function Sidebar() {
   const { forceCollapsed, expandido, setExpandido } = useSidebar();
   const { instalados, chegando } = useAplicativosInstalados();
   const collapsed = forceCollapsed || !expandido;
+  // Linhas de /logs-acesso/minhas-telas; null = ainda não carregou.
+  const [minhasTelas, setMinhasTelas] = useState(null);
 
   const [openGroups, setOpenGroups] = useState(() => {
     const initial = {};
@@ -128,11 +157,39 @@ export default function Sidebar() {
     return initial;
   });
 
+  const maisAcessadasAberto = Boolean(openGroups['Mais acessadas']) && !collapsed;
+  useEffect(() => {
+    if (!maisAcessadasAberto) return;
+    let ativo = true;
+    getMinhasTelas()
+      .then((linhas) => ativo && setMinhasTelas(linhas))
+      .catch(() => ativo && setMinhasTelas((atual) => atual ?? []));
+    return () => {
+      ativo = false;
+    };
+  }, [maisAcessadasAberto]);
+
   // Master/Administrador veem tudo. Básico só vê as telas liberadas pra
   // ele — grupo some inteiro se nenhum item dele estiver liberado.
   const menuVisivel = useMemo(() => {
     return menuItems
       .map((item) => {
+        if (item.type === 'maisAcessadas') {
+          // Só telas que existem no menu e que o usuário ainda acessa; nome repetido (Repasses CEF em
+          // Operações e em Relatórios) leva o grupo ao lado.
+          let children = null;
+          if (minhasTelas) {
+            children = minhasTelas
+              .filter((linha) => CATALOGO_TELAS.has(linha.tela) && temAcessoATela(user, linha.tela))
+              .slice(0, LIMITE_MAIS_ACESSADAS)
+              .map((linha) => ({ to: linha.tela, ...CATALOGO_TELAS.get(linha.tela) }));
+            children = children.map((child) => ({
+              ...child,
+              repetido: children.filter((outro) => outro.label === child.label).length > 1,
+            }));
+          }
+          return { ...item, type: 'group', dinamico: true, children };
+        }
         if (item.type === 'link') {
           return temAcessoATela(user, item.to) ? item : null;
         }
@@ -140,7 +197,7 @@ export default function Sidebar() {
         return children.length > 0 ? { ...item, children } : null;
       })
       .filter(Boolean);
-  }, [user]);
+  }, [user, minhasTelas]);
 
   // Comportamento de acordeão: só um grupo fica aberto por vez — abrir um
   // fecha automaticamente qualquer outro que estivesse aberto. Só clique
@@ -179,7 +236,8 @@ export default function Sidebar() {
 
             if (item.type === 'group') {
               const isOpen = collapsed ? false : Boolean(openGroups[item.label]);
-              const isActiveGroup = location.pathname.startsWith(item.basePath);
+              // O ⭐ não tem caminho próprio: nunca fica "ativo" (a tela aberta já se destaca no grupo dela).
+              const isActiveGroup = Boolean(item.basePath) && location.pathname.startsWith(item.basePath);
 
               return (
                 <div key={item.label}>
@@ -217,12 +275,18 @@ export default function Sidebar() {
                     >
                       <div className="overflow-hidden">
                         <div className="mt-0.5 space-y-0.5 pl-3.5">
-                          {item.children.map((child) => {
+                          {item.dinamico && !item.children?.length && (
+                            <p className="px-2.5 py-1.5 text-[12px] text-gray-400">
+                              {item.children === null ? 'Carregando…' : 'Nenhuma tela aberta nos últimos 90 dias.'}
+                            </p>
+                          )}
+                          {(item.children || []).map((child) => {
                             const ChildIcon = child.icon;
                             return (
                               <NavLink
                                 key={child.to}
                                 to={child.to}
+                                title={item.dinamico && child.grupo ? `${child.grupo} › ${child.label}` : undefined}
                                 className={({ isActive }) =>
                                   `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13px] transition-colors ${
                                     isActive
@@ -236,7 +300,10 @@ export default function Sidebar() {
                                 ) : (
                                   <ChildIcon size={14} className="shrink-0" />
                                 )}
-                                <span>{child.label}</span>
+                                <span className={item.dinamico ? 'truncate' : undefined}>
+                                  {child.label}
+                                  {child.repetido && <span className="ml-1 text-[11px] text-gray-400">· {child.grupo}</span>}
+                                </span>
                               </NavLink>
                             );
                           })}

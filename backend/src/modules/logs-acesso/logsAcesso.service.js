@@ -142,4 +142,24 @@ async function locaisUsuario(usuarioId, { dataInicio, dataFim }, empresaIds = nu
   };
 }
 
-module.exports = { registrar, metricas, locaisUsuario };
+// Menu ⭐ "Mais acessadas" (menu lateral, logo abaixo da Home): as telas que
+// o próprio usuário mais abriu nos últimos 90 dias; no empate, a aberta por
+// último primeiro. Home e Meu Perfil ficam de fora. Devolve mais que 10 de
+// propósito: o menu descarta as telas que não existem mais (o histórico
+// guarda telas apagadas) ou que o usuário perdeu, e mostra as 10 primeiras.
+async function minhasTelas(usuarioId) {
+  const { rows } = await pool.query(
+    `SELECT tela, COUNT(*)::int AS total, MAX(criado_em) AS ultimo_em
+     FROM logs_acesso
+     WHERE usuario_id = $1
+       AND criado_em >= NOW() - INTERVAL '90 days'
+       AND tela NOT IN ('/', '/meu-perfil')
+     GROUP BY tela
+     ORDER BY total DESC, ultimo_em DESC
+     LIMIT 40`,
+    [usuarioId]
+  );
+  return rows;
+}
+
+module.exports = { registrar, metricas, locaisUsuario, minhasTelas };
