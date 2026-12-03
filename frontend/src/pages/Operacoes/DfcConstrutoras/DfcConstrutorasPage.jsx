@@ -451,7 +451,7 @@ function DfcConstrutorasConteudo() {
   });
 
   // Aba DFC (fluxo de caixa): mesmo período do Orçamentos e filtro de centros de custo (os com
-  // "Projeta DFC"; vazio = todos).
+  // "Projeta DFC"; vazio = todos) — o mesmo filtro vale na aba Orçamentos.
   const [centrosFluxo, setCentrosFluxo] = useState([]);
   const [fluxoTelaCheia, setFluxoTelaCheia] = useState(false);
   const [centrosFluxoOpcoes, setCentrosFluxoOpcoes] = useState([]);
@@ -767,7 +767,7 @@ function DfcConstrutorasConteudo() {
                     className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:bg-gray-50 disabled:text-gray-400"
                   />
                 </div>
-                {abaAtiva === 'dfc' && (
+                {(abaAtiva === 'dfc' || abaAtiva === 'orcamentos') && (
                   <div className="sm:min-w-56 sm:max-w-xs sm:flex-1">
                     <label className="mb-1 block text-sm font-medium text-gray-700">Centro de custo</label>
                     <SearchableSelect
@@ -1380,6 +1380,7 @@ function DfcConstrutorasConteudo() {
             inicio={inicioOrcamento}
             fim={fimOrcamento}
             origens={origensOrcamento}
+            centrosFiltro={centrosFluxo}
             versao={versaoOrcamento}
             novaVersaoToken={novaVersaoToken}
             novaVersaoPeriodos={novaVersaoPeriodos}

@@ -305,12 +305,15 @@ const RECUO = [12, 32, 52, 76]; // padding-left de cada nível (centro, máscara
 // no navegador quando ele deixa); sai pelo botão "Sair da tela cheia" ou com Esc (`onSairTelaCheia`).
 // `origens`: filtro "Origem DFC" do topo — só as contas com essas Origens Projeção no plano do centro
 // (ORIGEM_NAO_INFORMADA = sem origem); vazio = todas. Máscara e centro sem conta nenhuma somem.
+// `centrosFiltro`: filtro "Centro de custo" do topo (o mesmo da aba DFC) — só esses centros na grade; vazio = todos.
+// Só a exibição: o "Gerar orçamento" continua gravando todos os centros.
 const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   {
     empresaId,
     inicio,
     fim,
     origens = [],
+    centrosFiltro = [],
     versao: versaoEscolhida = null,
     novaVersaoToken = 0,
     novaVersaoPeriodos = 'todos',
@@ -428,6 +431,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   // Estrutura (máscara 1 > máscara 2 > contas) de cada plano: o Global e a versão própria de cada
   // centro que tem uma (aba Plano Contas) — o centro com versão própria usa a dele, os demais o Global.
   const filtroOrigens = useMemo(() => (origens.length ? new Set(origens) : null), [origens]);
+  const filtroCentros = useMemo(() => (centrosFiltro.length ? new Set(centrosFiltro.map(Number)) : null), [centrosFiltro]);
   // Máscaras detalhadas por tipo de parcela (aba Máscaras): quem recebe cada valor da conta que assumem.
   const regras = useMemo(() => regrasParcela(dados?.mascaras), [dados]);
   // Tipos de parcela que aparecem nos valores (versão salva e nova) de cada 'conta@máscara' — os que não estão
@@ -524,14 +528,19 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
       Object.entries(dados.classificacoes.centros).map(([id, lista]) => [id, { ...montar(lista), propria: true }])
     );
     return {
-      // Com o filtro "Origem DFC", centro sem nenhuma conta daquelas origens some.
+      // Com o filtro "Origem DFC", centro sem nenhuma conta daquelas origens some; com o "Centro de custo", só os escolhidos.
       centros: dados.centros
-        .filter((c) => c.projeta_dfc && (!filtroOrigens || (porCentro[c.sienge_id] || global).estrutura.length > 0))
+        .filter(
+          (c) =>
+            c.projeta_dfc &&
+            (!filtroCentros || filtroCentros.has(Number(c.sienge_id))) &&
+            (!filtroOrigens || (porCentro[c.sienge_id] || global).estrutura.length > 0)
+        )
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       planoGlobal: global,
       planosCentro: porCentro,
     };
-  }, [dados, filtroOrigens, regras, tiposVistos]);
+  }, [dados, filtroOrigens, filtroCentros, regras, tiposVistos]);
 
   // A conta é "HORIZON - INFORMADO" no plano que o centro usa? (o valor vem da digitação)
   const contaInformada = useCallback(
@@ -1166,7 +1175,9 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                   <tr>
                     <td colSpan={meses.length + 2} className="border-b border-gray-100 py-10 text-center text-sm text-gray-400">
                       {filtroOrigens
-                        ? 'Nenhuma conta com essa Origem DFC nos centros de custo.'
+                        ? `Nenhuma conta com essa Origem DFC nos centros de custo${filtroCentros ? ' escolhidos' : ''}.`
+                        : filtroCentros
+                        ? 'Nenhum dos centros de custo escolhidos tem "Projeta DFC" marcado.'
                         : 'Nenhum centro de custo com "Projeta DFC" marcado. Marque na aba Centros Custos.'}
                     </td>
                   </tr>
