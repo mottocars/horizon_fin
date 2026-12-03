@@ -283,13 +283,7 @@ export default function Sidebar() {
                       }`}
                     >
                       <div className="overflow-hidden">
-                        <div
-                          className={
-                            item.dinamico
-                              ? 'mt-1 mb-1.5 ml-3 space-y-0.5 rounded-xl border border-amber-200/70 bg-amber-50/70 p-1'
-                              : 'mt-0.5 space-y-0.5 pl-3.5'
-                          }
-                        >
+                        <div className="mt-0.5 space-y-0.5 pl-3.5">
                           {item.dinamico && !item.children?.length && (
                             <p className="px-2.5 py-1.5 text-[12px] text-amber-800/70">
                               {item.children === null ? 'Carregando…' : 'Nenhuma tela aberta nos últimos 90 dias.'}
@@ -306,8 +300,8 @@ export default function Sidebar() {
                                   `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13px] transition-colors ${
                                     item.dinamico
                                       ? isActive
-                                        ? 'bg-amber-200/70 font-semibold text-amber-900'
-                                        : 'text-gray-600 hover:bg-amber-100/70 hover:text-amber-900'
+                                        ? 'bg-[var(--tema-hover,#f2f6fd)] font-semibold text-amber-800'
+                                        : 'text-amber-700 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-amber-800'
                                       : isActive
                                         ? 'bg-linear-to-b from-primary-500/10 to-primary-500/3 font-medium text-primary-700'
                                         : 'text-gray-500 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#27324a)]'
@@ -317,7 +311,7 @@ export default function Sidebar() {
                                 {child.image ? (
                                   <img src={child.image} alt="" className="h-3.5 w-3.5 shrink-0" />
                                 ) : (
-                                  <ChildIcon size={14} className={`shrink-0 ${item.dinamico ? 'text-amber-600' : ''}`} />
+                                  <ChildIcon size={14} className={`shrink-0 ${item.dinamico ? 'text-amber-500' : ''}`} />
                                 )}
                                 <span className={item.dinamico ? 'truncate' : undefined}>
                                   {child.label}
