@@ -250,10 +250,19 @@ export default function Sidebar() {
                     } ${
                       isActiveGroup
                         ? 'bg-primary-500 text-white shadow-[0_6px_14px_-6px_rgba(59,130,246,0.45)]'
-                        : 'text-gray-600 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#233047)]'
+                        : item.dinamico
+                          ? // ⭐ em âmbar para se destacar do resto do menu (as classes amber-* seguem os temas
+                            // Escuro/Alto contraste — ver styles/temas.css).
+                            isOpen
+                            ? 'bg-amber-50 text-amber-900'
+                            : 'text-gray-600 hover:bg-amber-50 hover:text-amber-900'
+                          : 'text-gray-600 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#233047)]'
                     }`}
                   >
-                    <Icon size={17} className="shrink-0" />
+                    <Icon
+                      size={17}
+                      className={`shrink-0 ${item.dinamico && !isActiveGroup ? 'fill-amber-400 text-amber-500' : ''}`}
+                    />
                     {!collapsed && (
                       <>
                         <span className="flex-1 text-left">{item.label}</span>
@@ -274,9 +283,15 @@ export default function Sidebar() {
                       }`}
                     >
                       <div className="overflow-hidden">
-                        <div className="mt-0.5 space-y-0.5 pl-3.5">
+                        <div
+                          className={
+                            item.dinamico
+                              ? 'mt-1 mb-1.5 ml-3 space-y-0.5 rounded-xl border border-amber-200/70 bg-amber-50/70 p-1'
+                              : 'mt-0.5 space-y-0.5 pl-3.5'
+                          }
+                        >
                           {item.dinamico && !item.children?.length && (
-                            <p className="px-2.5 py-1.5 text-[12px] text-gray-400">
+                            <p className="px-2.5 py-1.5 text-[12px] text-amber-800/70">
                               {item.children === null ? 'Carregando…' : 'Nenhuma tela aberta nos últimos 90 dias.'}
                             </p>
                           )}
@@ -289,20 +304,24 @@ export default function Sidebar() {
                                 title={item.dinamico && child.grupo ? `${child.grupo} › ${child.label}` : undefined}
                                 className={({ isActive }) =>
                                   `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13px] transition-colors ${
-                                    isActive
-                                      ? 'bg-linear-to-b from-primary-500/10 to-primary-500/3 font-medium text-primary-700'
-                                      : 'text-gray-500 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#27324a)]'
+                                    item.dinamico
+                                      ? isActive
+                                        ? 'bg-amber-200/70 font-semibold text-amber-900'
+                                        : 'text-gray-600 hover:bg-amber-100/70 hover:text-amber-900'
+                                      : isActive
+                                        ? 'bg-linear-to-b from-primary-500/10 to-primary-500/3 font-medium text-primary-700'
+                                        : 'text-gray-500 hover:bg-[var(--tema-hover,#f2f6fd)] hover:text-[var(--tema-hover-texto,#27324a)]'
                                   }`
                                 }
                               >
                                 {child.image ? (
                                   <img src={child.image} alt="" className="h-3.5 w-3.5 shrink-0" />
                                 ) : (
-                                  <ChildIcon size={14} className="shrink-0" />
+                                  <ChildIcon size={14} className={`shrink-0 ${item.dinamico ? 'text-amber-600' : ''}`} />
                                 )}
                                 <span className={item.dinamico ? 'truncate' : undefined}>
                                   {child.label}
-                                  {child.repetido && <span className="ml-1 text-[11px] text-gray-400">· {child.grupo}</span>}
+                                  {child.repetido && <span className="ml-1 text-[11px] text-amber-700/60">· {child.grupo}</span>}
                                 </span>
                               </NavLink>
                             );
