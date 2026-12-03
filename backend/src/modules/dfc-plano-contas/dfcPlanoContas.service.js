@@ -230,6 +230,138 @@ async function update(
   }
 }
 
+// DE-PARA (botão no topo do plano aberto, pedido de 03/12/2026): troca em massa a Máscara DFC e/ou a Origem
+// Projeção das contas do plano. `de` = { mascara, origem } — o critério: 'qualquer' (não filtra), 'vazio' (em
+// branco) ou o valor; as contas têm de bater nos dois. `para` = { mascara, origem }: 'manter', 'vazio' (limpa)
+// ou o valor. Só contas analíticas e fora das máscaras por tipo de parcela (travadas, como no update); a que já
+// está igual ao PARA fica de fora. Projeta DFC não muda. Origem "CEF - ..." continua única por plano: PARA CEF
+// só com uma conta atingida, e se ela já estiver em outra conta vale a mesma pergunta de transferência do update
+// (409 ORIGEM_CEF_EM_USO → `transferir`). No agrupador, replica nos centros na mesma transação. Devolve
+// { alteradas: [{ sienge_id, antes, depois }], origem_retirada_de }.
+async function dePara(empresaId, { de, para }, { transferir = false, centroId = null, grupoId = null, usuarioId = null } = {}) {
+  if (de.mascara === 'qualquer' && de.origem === 'qualquer') throw erro(400, 'Escolha ao menos um DE (Máscara DFC ou Origem Projeção).');
+  if (para.mascara === 'manter' && para.origem === 'manter') throw erro(400, 'Escolha ao menos um PARA (Máscara DFC ou Origem Projeção).');
+  if (typeof para.mascara === 'number') {
+    const { rows } = await pool.query('SELECT parent_id FROM dfc_mascaras WHERE id = $1 AND empresa_id = $2', [para.mascara, empresaId]);
+    if (!rows[0]) throw erro(400, 'Máscara DFC do PARA não encontrada nesta empresa.');
+    if (rows[0].parent_id === null) throw erro(400, 'Escolha uma máscara DFC de nível 2 no PARA.');
+  }
+
+  const plano = grupoId ? { grupoId } : { centroId };
+  const a = alvo(plano);
+  const base = a.chave(empresaId); // [$1] ou [$1, $2]
+  const n = base.length;
+  // Critério do DE sobre a linha do plano (conta sem linha = sem máscara e sem origem). Só o valor escolhido vira
+  // parâmetro (o pg recusa parâmetro que não aparece na consulta).
+  const params = [...base];
+  const criterio = (valor, coluna) => {
+    if (valor === 'qualquer') return 'TRUE';
+    if (valor === 'vazio') return `d.${coluna} IS NULL`;
+    params.push(valor);
+    return `d.${coluna} = $${params.length}`;
+  };
+  const filtroMascara = criterio(de.mascara, 'mascara_id');
+  const filtroOrigem = criterio(de.origem, 'origem_projecao');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await exigirPlano(client, empresaId, plano, { escrita: true });
+    const juncao = a.coluna ? `AND d.${a.coluna} = $2` : '';
+    const { rows: candidatas } = await client.query(
+      `SELECT p.sienge_id, d.mascara_id, d.origem_projecao, COALESCE(d.projeta_dfc, TRUE) AS projeta_dfc
+         FROM planos_financeiros_sienge p
+         LEFT JOIN ${a.tabela} d ON d.empresa_id = p.empresa_id AND d.sienge_id = p.sienge_id ${juncao}
+        WHERE p.empresa_id = $1 AND p.tp_conta <> 'T'
+          AND NOT EXISTS (SELECT 1 FROM dfc_mascaras m WHERE m.empresa_id = p.empresa_id AND m.parcela_conta_sienge_id = p.sienge_id)
+          AND ${filtroMascara} AND ${filtroOrigem}
+        ORDER BY p.sienge_id`,
+      params
+    );
+    const novo = (atual, alvoValor) => (alvoValor === 'manter' ? atual : alvoValor === 'vazio' ? null : alvoValor);
+    const alteradas = candidatas
+      .map((c) => {
+        const antes = { mascara_id: c.mascara_id, origem_projecao: c.origem_projecao, projeta_dfc: c.projeta_dfc };
+        const depois = { ...antes, mascara_id: novo(c.mascara_id, para.mascara), origem_projecao: novo(c.origem_projecao, para.origem) };
+        return { sienge_id: c.sienge_id, antes, depois };
+      })
+      .filter((c) => c.antes.mascara_id !== c.depois.mascara_id || c.antes.origem_projecao !== c.depois.origem_projecao);
+
+    let liberada = null;
+    const origemCef = typeof para.origem === 'string' && para.origem.startsWith('CEF_') ? para.origem : null;
+    if (origemCef && alteradas.length > 1) {
+      throw erro(400, `Cada origem CEF só pode estar em uma conta, e este DE-PARA levaria a origem para ${alteradas.length} contas. Refine o DE.`);
+    }
+    if (origemCef && alteradas.length === 1) {
+      const { rows: outra } = await client.query(
+        `SELECT d.sienge_id, p.name FROM ${a.tabela} d
+           JOIN planos_financeiros_sienge p ON p.empresa_id = d.empresa_id AND p.sienge_id = d.sienge_id
+          WHERE ${a.filtro('d.')} AND d.origem_projecao = $${n + 1} AND d.sienge_id <> $${n + 2}
+          FOR UPDATE OF d`,
+        [...base, origemCef, alteradas[0].sienge_id]
+      );
+      if (outra[0] && !transferir) {
+        const e = erro(409, `Essa origem já está na conta ${outra[0].sienge_id} - ${outra[0].name}.`);
+        e.codigo = 'ORIGEM_CEF_EM_USO';
+        e.conta = { sienge_id: outra[0].sienge_id, name: outra[0].name };
+        throw e;
+      }
+      if (outra[0]) {
+        await client.query(`UPDATE ${a.tabela} SET origem_projecao = NULL WHERE ${a.filtro()} AND sienge_id = $${n + 1}`, [
+          ...base,
+          outra[0].sienge_id,
+        ]);
+        liberada = outra[0].sienge_id;
+      }
+    }
+
+    if (alteradas.length) {
+      const colunas = a.coluna ? `empresa_id, ${a.coluna}, sienge_id` : 'empresa_id, sienge_id';
+      await client.query(
+        `INSERT INTO ${a.tabela} (${colunas}, ${CAMPOS})
+         SELECT ${base.map((_, i) => `$${i + 1}`).join(', ')}, x.sienge_id, x.mascara_id, x.origem_projecao, x.projeta_dfc
+           FROM unnest($${n + 1}::int[], $${n + 2}::int[], $${n + 3}::text[], $${n + 4}::boolean[])
+                AS x(sienge_id, mascara_id, origem_projecao, projeta_dfc)
+         ON CONFLICT (${colunas})
+         DO UPDATE SET mascara_id = EXCLUDED.mascara_id, origem_projecao = EXCLUDED.origem_projecao`,
+        [
+          ...base,
+          alteradas.map((c) => c.sienge_id),
+          alteradas.map((c) => c.depois.mascara_id),
+          alteradas.map((c) => c.depois.origem_projecao),
+          alteradas.map((c) => c.depois.projeta_dfc),
+        ]
+      );
+    }
+    // O que voltou ao padrão (sem máscara, sem origem e Projeta DFC marcado) sai do plano, como no update.
+    const mexidas = [...alteradas.map((c) => c.sienge_id), ...(liberada ? [liberada] : [])];
+    if (mexidas.length) {
+      await client.query(
+        `DELETE FROM ${a.tabela} WHERE ${a.filtro()} AND sienge_id = ANY($${n + 1}::int[])
+            AND mascara_id IS NULL AND origem_projecao IS NULL AND projeta_dfc`,
+        [...base, mexidas]
+      );
+      if (grupoId) await replicar(client, empresaId, grupoId, { contas: mexidas });
+    }
+    await client.query('COMMIT');
+
+    // Contas que viraram "SIENGE - EMPRESARIAL DESEMBOLSO": calcula e guarda a ficha de cada uma (como no update).
+    // Falha aqui não desfaz o DE-PARA.
+    if (para.origem === desembolso.ORIGEM) {
+      for (const c of alteradas) {
+        if (c.antes.origem_projecao === desembolso.ORIGEM) continue;
+        await desembolso.gravar(empresaId, c.sienge_id, usuarioId).catch((e) => console.error('[dfc-desembolso] ficha não calculada:', e.message));
+      }
+    }
+    return { alteradas, origem_retirada_de: liberada };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    if (e.code === '23505') throw erro(409, 'Essa origem CEF já está em outra conta. Recarregue a tela.');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 // Centros que têm plano PRÓPRIO (os que seguem um agrupador ficam em listGrupos).
 async function listVersoes(empresaId) {
   const { rows } = await pool.query(
@@ -466,4 +598,4 @@ async function resumo(empresaId) {
   };
 }
 
-module.exports = { list, update, listVersoes, excluirVersao, listTodas, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo };
+module.exports = { list, update, dePara, listVersoes, excluirVersao, listTodas, listGrupos, criarGrupo, editarGrupo, excluirGrupo, resumo };

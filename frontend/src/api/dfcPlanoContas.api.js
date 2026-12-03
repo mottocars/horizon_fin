@@ -35,6 +35,15 @@ export function updateClassificacaoPlanoDfc(
     .then((res) => res.data);
 }
 
+// DE-PARA (troca em massa no plano aberto). `de`: { mascara, origem } com 'qualquer' | 'vazio' | valor;
+// `para`: { mascara, origem } com 'manter' | 'vazio' | valor. Devolve { alteradas, origem_retirada_de }.
+// 409 com `codigo: 'ORIGEM_CEF_EM_USO'` = a origem CEF do PARA já está em outra conta (confirmar e mandar `transferir`).
+export function deParaPlanoDfc(empresaId, { de, para }, { transferir = false, centroId = null, grupoId = null } = {}) {
+  return http
+    .post(`/dfc-plano-contas/${empresaId}/de-para`, { de, para, transferir, centro: centroId, grupo: grupoId })
+    .then((res) => res.data);
+}
+
 // Centros com versão própria do plano: [{ centro_id, name, criado_em, criado_por }].
 export function listVersoesPlanoDfc(empresaId) {
   return http.get(`/dfc-plano-contas/${empresaId}/versoes`).then((res) => res.data);

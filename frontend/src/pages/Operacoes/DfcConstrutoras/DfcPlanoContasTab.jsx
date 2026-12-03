@@ -9,6 +9,7 @@ import { useConfirm } from '../../../confirm/ConfirmContext';
 import { ORIGENS_PROJECAO } from './orcamentoValores';
 import { listDesembolsoDfc } from '../../../api/dfcDesembolso.api';
 import FichaDesembolsoModal from './FichaDesembolsoModal';
+import DeParaPlanoModal from './DeParaPlanoModal';
 
 // Origem cujas naturezas têm ficha de desembolso (coluna "Prazo Desemb.", que abre a ficha).
 const ORIGEM_DESEMBOLSO = 'SIENGE_ORCAMENTO_EMPRESARIAL';
@@ -97,6 +98,8 @@ function montarArvore(contas) {
 // agrupador (vários centros) — os dois null = plano Global, que vale pra todos os centros sem outro plano.
 // Escolhido nos cards (PlanosContasLista.jsx).
 // `tituloPlano` / `onVoltar`: cabeçalho do editor (nome do plano aberto e volta pros cards).
+// `deParaAberto` / `onFecharDePara`: a janela do DE-PARA (botão no topo da página, DfcConstrutorasPage.jsx) —
+// mora aqui porque a prévia usa as contas e classificações já carregadas.
 export default function DfcPlanoContasTab({
   empresaId,
   search = '',
@@ -106,6 +109,8 @@ export default function DfcPlanoContasTab({
   grupoVersao = null,
   tituloPlano = '',
   onVoltar,
+  deParaAberto = false,
+  onFecharDePara,
 }) {
   const confirm = useConfirm();
   const [contas, setContas] = useState([]);
@@ -275,6 +280,16 @@ export default function DfcPlanoContasTab({
 
   const arvore = useMemo(() => montarArvore(contas), [contas]);
 
+  // Contas analíticas pra prévia do DE-PARA.
+  const contasDePara = useMemo(
+    () =>
+      contas
+        .filter((c) => c.tp_conta !== 'T')
+        .sort((a, b) => String(a.sienge_id).localeCompare(String(b.sienge_id)))
+        .map((c) => ({ sienge_id: c.sienge_id, codigo: codigoFormatado(c), name: c.name })),
+    [contas]
+  );
+
   // Opções dos filtros de coluna — Máscara DFC e Origem Projeção com "NÃO INFORMADO" em primeiro.
   const opcoesFiltroConta = useMemo(
     () =>
@@ -419,6 +434,25 @@ export default function DfcPlanoContasTab({
             [f.sienge_id]: { prazo_medio: f.prazo_medio, prazo_mediano: f.prazo_mediano, sem_historico: Boolean(f.sem_historico) },
           }))
         }
+      />
+
+      <DeParaPlanoModal
+        open={deParaAberto}
+        onClose={() => onFecharDePara?.()}
+        empresaId={empresaId}
+        centroId={centroVersao}
+        grupoId={grupoVersao}
+        tituloPlano={tituloPlano || 'Global'}
+        contas={contasDePara}
+        classificacoes={classificacoes}
+        opcoesMascara={opcoesMascara}
+        assumidas={assumidas}
+        onAplicado={() => {
+          onFecharDePara?.();
+          setErroSalvar('');
+          setSalvoAlgumaVez(true);
+          carregar();
+        }}
       />
 
       {erroSalvar && (

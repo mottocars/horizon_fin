@@ -154,6 +154,66 @@ async function update(req, res, next) {
   }
 }
 
+// DE-PARA: cada lado do DE é 'qualquer' | 'vazio' | valor; cada lado do PARA é 'manter' | 'vazio' | valor.
+const deParaLado = (coringa, rotuloCampo) => ({
+  mascara: z.union([z.enum([coringa, 'vazio']), z.coerce.number().int().positive()], {
+    errorMap: () => ({ message: `Máscara DFC do ${rotuloCampo} inválida.` }),
+  }),
+  origem: z.enum([coringa, 'vazio', ...ORIGENS], { errorMap: () => ({ message: `Origem Projeção do ${rotuloCampo} inválida.` }) }),
+});
+const deParaSchema = z.object({
+  de: z.object(deParaLado('qualquer', 'DE'), { required_error: 'Informe o DE.' }),
+  para: z.object(deParaLado('manter', 'PARA'), { required_error: 'Informe o PARA.' }),
+  transferir: z.boolean().optional().default(false),
+});
+
+const ROTULO_ORIGEM_TXT = (v) => (v ? rotulo('origemProjecao')(v) : '(vazio)');
+async function textoLado(valor, campo, coringa) {
+  if (valor === coringa) return null;
+  if (valor === 'vazio') return '(vazio)';
+  return campo === 'mascara' ? nomeMascara(valor) : ROTULO_ORIGEM_TXT(valor);
+}
+
+// POST /:empresaId/de-para — troca em massa (service.dePara). Um carimbo só pra troca inteira, com as contas.
+async function dePara(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const { de, para, transferir } = deParaSchema.parse(req.body || {});
+    const plano = planoDe(req.body);
+    const r = await service.dePara(empresaId, { de, para }, { transferir, ...plano, usuarioId: req.user.id });
+    if (r.alteradas.length) {
+      const nome = plano.grupoId
+        ? `plano agrupador ${await nomeGrupo(empresaId, plano.grupoId)}`
+        : plano.centroId
+          ? `plano próprio de ${await rotuloCentro(empresaId, plano.centroId)}`
+          : 'plano Global';
+      const lados = [];
+      for (const [campo, titulo] of [
+        ['mascara', 'Máscara DFC'],
+        ['origem', 'Origem Projeção'],
+      ]) {
+        const deTxt = await textoLado(de[campo], campo, 'qualquer');
+        const paraTxt = await textoLado(para[campo], campo, 'manter');
+        if (deTxt || paraTxt) lados.push(`${titulo} ${deTxt || '(qualquer)'} → ${paraTxt || '(mantida)'}`);
+      }
+      const contas = await Promise.all(r.alteradas.slice(0, 30).map((c) => rotuloConta(empresaId, c.sienge_id)));
+      const resto = r.alteradas.length - contas.length;
+      await carimbar(req, {
+        descricao: `DE-PARA no ${nome}: ${lados.join('; ')} em ${r.alteradas.length} conta(s): ${contas.join(', ')}${
+          resto > 0 ? ` e mais ${resto}` : ''
+        }${r.origem_retirada_de ? `; a origem saiu da conta ${await rotuloConta(empresaId, r.origem_retirada_de)}` : ''}.`,
+        detalhes: { centro_id: plano.centroId ?? null, grupo_id: plano.grupoId ?? null, de, para, alteradas: r.alteradas },
+      });
+    }
+    res.json({ alteradas: r.alteradas.length, origem_retirada_de: r.origem_retirada_de });
+  } catch (err) {
+    if (err.codigo === 'ORIGEM_CEF_EM_USO') {
+      return res.status(409).json({ message: err.message, codigo: err.codigo, conta: err.conta });
+    }
+    tratar(err, next);
+  }
+}
+
 async function listVersoes(req, res, next) {
   try {
     res.json(await service.listVersoes(empresaIdSchema.parse(req.params.empresaId)));
@@ -275,6 +335,7 @@ async function exportarExcel(req, res, next) {
 module.exports = {
   list,
   update,
+  dePara,
   listVersoes,
   excluirVersao,
   listTodas,

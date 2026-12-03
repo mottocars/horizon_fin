@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ArrowRightLeft,
   BadgeCheck,
   Banknote,
   Building2,
@@ -487,6 +488,10 @@ function DfcConstrutorasConteudo() {
   // Janela do agrupador: null, { grupo: null } (novo) ou { grupo } (editar).
   const [grupoModal, setGrupoModal] = useState(null);
   const versaoPlano = searchParams.get('plano') || '';
+  // Janela do DE-PARA (troca em massa de Máscara DFC / Origem Projeção) do plano aberto — mora na aba
+  // (DfcPlanoContasTab.jsx), que tem as contas carregadas pra prévia; fecha ao trocar de plano.
+  const [deParaAberto, setDeParaAberto] = useState(false);
+  useEffect(() => setDeParaAberto(false), [versaoPlano, empresaId]);
   const [refreshTokenCardsPlano, setRefreshTokenCardsPlano] = useState(0);
   const abrirPlano = (plano) => atualizarParams({ plano: plano || null });
 
@@ -1134,6 +1139,18 @@ function DfcConstrutorasConteudo() {
                     <Trash2 size={18} />
                   </button>
                 )}
+                {!somenteLeitura && (
+                  <button
+                    type="button"
+                    onClick={() => setDeParaAberto(true)}
+                    disabled={!empresaId || totalPlano === 0}
+                    title="DE-PARA: trocar em massa a Máscara DFC e/ou a Origem Projeção das contas deste plano"
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-2 text-xs font-semibold text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <ArrowRightLeft size={16} />
+                    DE-PARA
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={exportarPlanoExcel}
@@ -1381,6 +1398,8 @@ function DfcConstrutorasConteudo() {
               centroVersao={planoCentro ? planoCentro.centro_id : null}
               grupoVersao={planoGrupo ? planoGrupo.id : null}
               tituloPlano={planoGrupo ? planoGrupo.nome : planoCentro ? planoCentro.name : 'Global'}
+              deParaAberto={deParaAberto && !somenteLeitura}
+              onFecharDePara={() => setDeParaAberto(false)}
               onVoltar={() => {
                 abrirPlano(null);
                 setRefreshTokenCardsPlano((n) => n + 1);
