@@ -4,7 +4,7 @@ import http from './http';
 // Nova versão (backend dfc-planilha-orcamentaria).
 
 // Layout (.xlsx travado) -> { blob, nome }. `periodo` = { inicio, fim } ('AAAA-MM'): Data início / Data fim da aba
-// Orçamentos — meses dos centros que não são obra com Histórico de Etapas (esses vão da primeira à última data dele).
+// Orçamentos — os meses da planilha, em todos os centros.
 export function baixarLayoutOrcamento(empresaId, periodo = {}) {
   return http.get(`/dfc-planilha-orcamentaria/${empresaId}/layout`, { params: periodo, responseType: 'blob' }).then((res) => {
     const cab = res.headers['content-disposition'] || '';

@@ -7,10 +7,9 @@ const { CORES, FORMATOS, borda, preencher, dataExcel, dataHoraExcel, cabecalho, 
 // Planilha Orçamentária do DFC Construtoras (pedido do usuário):
 // - layout(): Excel com a base empilhada — uma linha por centro (Projeta DFC) × natureza de origem
 //   HORIZON - INFORMADO no plano do centro × mês — e o valor da última versão salva do Orçamento.
-//   Planilha travada: só a coluna Valor pode ser alterada. Meses (03/12/2026, pedido do usuário), por centro:
-//   centro do Tipo OBRA com Histórico de Etapas (Cadastros › Centros de Custo) = da primeira à última data do
-//   histórico; os demais (e obra sem histórico) = Data início / Data fim da aba Orçamentos. Sem esse período (chamada
-//   antiga), 24 meses a partir do mês atual, ou até o último mês HORIZON - INFORMADO da versão (no máximo 60).
+//   Planilha travada: só a coluna Valor pode ser alterada. Meses (03/12/2026, pedido do usuário): exatamente a
+//   Data início / Data fim da aba Orçamentos, em todos os centros (sem trava do cronograma de obras). Sem esse período
+//   (chamada antiga), 24 meses a partir do mês atual, ou até o último mês HORIZON - INFORMADO da versão (no máximo 60).
 // - importar(): lê esse Excel e grava os valores como HORIZON - INFORMADO (via = 'PLANILHA'), como se
 //   tivessem sido digitados — entram na próxima "Salvar Versão". Primeiro a prévia (o que muda e os erros
 //   por linha); com `aplicar`, grava. Célula vazia limpa o valor.
@@ -101,24 +100,9 @@ async function ultimaVersao(empresaId) {
   return rows[0] || null;
 }
 
-// Período de obra de cada centro do Tipo OBRA com Histórico de Etapas: Map centro -> { inicio, fim } ('AAAA-MM'), da
-// primeira data de início à última data registrada (fim da etapa ou, sem fim, o início dela).
-async function periodosObra(empresaId) {
-  const { rows } = await pool.query(
-    `SELECT c.sienge_id, to_char(min(h.data_inicio), 'YYYY-MM') AS inicio,
-            to_char(max(COALESCE(h.data_fim, h.data_inicio)), 'YYYY-MM') AS fim
-       FROM centros_custo_sienge c
-       JOIN centro_custo_etapas_historico h ON h.empresa_id = c.empresa_id AND h.sienge_id = c.sienge_id
-      WHERE c.empresa_id = $1 AND c.natureza = 'OBRA'
-      GROUP BY c.sienge_id`,
-    [empresaId]
-  );
-  return new Map(rows.map((r) => [Number(r.sienge_id), { inicio: r.inicio, fim: r.fim }]));
-}
-
 // ─── Layout ─────────────────────────────────────────────────────────────────────────────────────
-// `periodo` = { inicio, fim } ('AAAA-MM'): Data início / Data fim da aba Orçamentos — vale para os centros que não são
-// obra com Histórico de Etapas.
+// `periodo` = { inicio, fim } ('AAAA-MM'): Data início / Data fim da aba Orçamentos — os meses da planilha, em todos os
+// centros.
 async function layout(empresaId, usuarioId, periodo = {}) {
   const [lista, cls, versao, { rows: valores }, { rows: [ultimoMes] }, { rows: emp }, { rows: usu }, efetivos] = await Promise.all([
     combinacoes(empresaId),
@@ -137,7 +121,6 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     pool.query('SELECT nome FROM usuarios WHERE id = $1', [usuarioId]),
     efetivosTipo(empresaId),
   ]);
-  const obras = await periodosObra(empresaId);
   let inicio = periodo.inicio;
   let fim = periodo.fim;
   if (!inicio || !fim || fim < inicio) {
@@ -147,15 +130,16 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     const ultimoInformado = ultimoMes?.mes && ultimoMes.mes > minimo ? ultimoMes.mes : minimo;
     fim = ultimoInformado > maximo ? maximo : ultimoInformado;
   }
-  const mesesTela = mesesEntre(inicio, fim);
-  const cacheMeses = new Map();
-  const mesesDoCentro = (centroId) => {
-    const p = obras.get(Number(centroId));
-    if (!p) return mesesTela;
-    if (!cacheMeses.has(centroId)) cacheMeses.set(centroId, mesesEntre(p.inicio, p.fim));
-    return cacheMeses.get(centroId);
-  };
-  const obrasNaPlanilha = new Set(lista.map((c) => Number(c.centro_id)).filter((id) => obras.has(id)));
+  const meses = mesesEntre(inicio, fim);
+  // A importação lê no máximo MAX_LINHAS linhas: período que passaria disso é recusado aqui (senão o resto se perderia).
+  const total = lista.length * meses.length;
+  if (total > MAX_LINHAS) {
+    const cabe = Math.max(1, Math.floor(MAX_LINHAS / lista.length));
+    throw erro(
+      400,
+      `Período longo demais para a planilha: ${total.toLocaleString('pt-BR')} linhas (${lista.length} combinações × ${meses.length} meses); o máximo é ${MAX_LINHAS.toLocaleString('pt-BR')}. Diminua a Data início / Data fim para até ${cabe} meses e baixe de novo.`
+    );
+  }
   const valor = new Map(valores.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.tipo_parcela || ''}|${v.mes}`, Number(v.valor)]));
   const empresa = emp[0]?.nome || `Empresa ${empresaId}`;
 
@@ -169,12 +153,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
       'Altere só a coluna Valor (saída NEGATIVA, entrada positiva; vazio limpa o mês). Importe em Orçamentos › Nova versão › Planilha Orçamentária.',
     filtros: [
       ['Empresa', empresa],
-      [
-        'Meses',
-        `${rotuloMes(inicio)} a ${rotuloMes(fim)}${
-          obrasNaPlanilha.size ? ` (obras com Histórico de Etapas: da primeira à última data do histórico — ${obrasNaPlanilha.size} centro(s))` : ''
-        }`,
-      ],
+      ['Meses', `${rotuloMes(inicio)} a ${rotuloMes(fim)}`],
       ['Valores', versao ? `versão ${versao.numero} do Orçamento, salva em ${dataHora(versao.criado_em)}${versao.usuario ? ` por ${versao.usuario}` : ''}` : 'nenhuma versão salva'],
       ['Origem', 'HORIZON - INFORMADO'],
     ],
@@ -189,7 +168,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     const tipo = c.tipo_parcela || '';
     const m = cls.classificar(c.centro_id, c.sienge_id, tipo);
     const rotuloTipo = tipo ? (c.tipo_nome ? `${tipo} · ${c.tipo_nome}` : tipo) : '';
-    mesesDoCentro(c.centro_id).forEach((mes) => {
+    meses.forEach((mes) => {
       const r = sh.getRow(linha);
       const k = `${c.centro_id}|${c.sienge_id}|${tipo}|${mes}`;
       const v = tipo ? efetivos.get(k)?.valor : valor.get(k);
@@ -249,7 +228,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     ['2. Saídas (despesas) com sinal NEGATIVO; entradas com sinal positivo. Ex.: um gasto de 1.500 = -1500.'],
     ['3. Para limpar o valor de um mês, apague a célula (deixe vazia).'],
     ['4. Use o filtro do cabeçalho para achar centro, natureza, tipo de parcela ou mês. Não inclua nem apague linhas.'],
-    ['   Meses: nos centros do Tipo OBRA com Histórico de Etapas, da primeira à última data do histórico; nos demais, a Data início / Data fim da aba Orçamentos.'],
+    ['   Meses: os da Data início / Data fim da aba Orçamentos, em todos os centros. Para outro período, mude as datas na tela e baixe o layout de novo.'],
     ['5. No Horizon Fin: DFC Construtoras › Projeções › Nova versão › Planilha Orçamentária › Importar.'],
     ['   O sistema mostra uma prévia (o que muda e eventuais erros) antes de gravar.'],
     ['6. Os valores importados entram como HORIZON - INFORMADO e só valem no Orçamento depois de "Salvar versão".'],
