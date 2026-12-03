@@ -169,13 +169,14 @@ async function realizado(empresaId, { mes, natureza, lado, centros, semCentro, t
 
 // ─── Projetado: uma fonte por origem ──────────────────────────────────────────────────────────
 
-// HORIZON - INFORMADO: o valor digitado na aba Projeções e o histórico dele nas versões.
-async function informado(empresaId, centroId, conta, mes) {
+// HORIZON - INFORMADO: o valor digitado na aba Projeções e o histórico dele nas versões. `tipo`: o tipo de parcela
+// da máscara com HORIZON - INFORMADO ('' = conta do plano de contas).
+async function informado(empresaId, centroId, conta, mes, tipo = '') {
   const { rows: atual } = await pool.query(
     `SELECT i.valor, i.atualizado_em, u.nome AS usuario
        FROM dfc_orcamento_informado i LEFT JOIN usuarios u ON u.id = i.usuario_id
-      WHERE i.empresa_id = $1 AND i.centro_id = $2 AND i.sienge_id = $3 AND i.mes = $4::date`,
-    [empresaId, centroId, conta, `${mes}-01`]
+      WHERE i.empresa_id = $1 AND i.centro_id = $2 AND i.sienge_id = $3 AND i.mes = $4::date AND i.tipo_parcela = $5`,
+    [empresaId, centroId, conta, `${mes}-01`, tipo || '']
   );
   const { rows: historico } = await pool.query(
     `SELECT v.numero AS versao, v.criado_em, l.tipo, l.valor_anterior, l.valor_novo, l.fonte_descricao,
@@ -183,9 +184,9 @@ async function informado(empresaId, centroId, conta, mes) {
        FROM dfc_orcamento_log l
        JOIN dfc_orcamento_versoes v ON v.id = l.versao_id
        LEFT JOIN usuarios ur ON ur.id = l.responsavel_id
-      WHERE l.empresa_id = $1 AND l.centro_id = $2 AND l.sienge_id = $3 AND l.mes = $4::date
+      WHERE l.empresa_id = $1 AND l.centro_id = $2 AND l.sienge_id = $3 AND l.mes = $4::date AND l.tipo_parcela = $5
       ORDER BY v.numero DESC, l.id DESC`,
-    [empresaId, centroId, conta, `${mes}-01`]
+    [empresaId, centroId, conta, `${mes}-01`, tipo || '']
   );
   const linha = atual[0];
   const valor = linha?.valor === null || linha?.valor === undefined ? 0 : r2(linha.valor);
@@ -749,7 +750,7 @@ async function gruposProjetado(empresaId, natureza, mes, rows, versao, centrosIn
     }
     const valorVersao = r2(r.valor);
     let fonte;
-    if (r.origem === 'HORIZON_ORCAMENTO_INFORMADO') fonte = await informado(empresaId, r.centro_id, natureza, mes);
+    if (r.origem === 'HORIZON_ORCAMENTO_INFORMADO') fonte = await informado(empresaId, r.centro_id, natureza, mes, r.tipo_parcela || '');
     else if (r.origem === 'SIENGE_AGING') fonte = await aging(empresaId, r.centro_id, natureza, mes, tipoParcela);
     else if (r.origem === 'SIENGE_ORCAMENTO_EMPRESARIAL') fonte = await empresarial(empresaId, r.centro_id, natureza, mes);
     else if (r.origem in projecaoCef.SAIDAS) fonte = await cef(empresaId, r.centro_id, r.origem, mes, centrosInfo);

@@ -18,7 +18,7 @@ const VIEWS = {
   mcp_dfc_orcamento_valores: 'Valores da ÚLTIMA versão salva do Orçamento (base do PROJETADO): centro_id, sienge_id (natureza), mes (1º dia), valor (com sinal), origem.',
   mcp_dfc_orcamento_versoes: 'Versões salvas do Orçamento: numero, criado_em, usuario_id, valores, inclusoes, alteracoes, exclusoes.',
   mcp_dfc_orcamento_log: 'Log de alterações do Orçamento por versão: centro_id, sienge_id, mes, versao_id (-> mcp_dfc_orcamento_versoes.id), tipo (INCLUSAO/ALTERACAO/EXCLUSAO), valor_anterior, valor_novo, origem, fonte, fonte_descricao, responsavel_id, responsavel_em.',
-  mcp_dfc_orcamento_informado: 'Valores digitados à mão (HORIZON - INFORMADO): centro_id, sienge_id, mes, valor (NULL = limpo), usuario_id, atualizado_em.',
+  mcp_dfc_orcamento_informado: "Valores digitados à mão (HORIZON - INFORMADO): centro_id, sienge_id, mes, valor (NULL = limpo), usuario_id, atualizado_em, tipo_parcela ('' = conta do plano de contas; preenchido = tipo de parcela de uma máscara por tipo de parcela com HORIZON - INFORMADO).",
   mcp_dfc_projecao_cef: 'Projeção CEF gravada por obra (sienge_id = centro) e mês: pct_obra_executada, delta_pct_obra_mes, qtd_registro, vgf_medicao, novo_registro, medicao, credito_pj, juros, amortizacao, saldo_devedor_pj etc. (positivos; juros/amortização saem negativos no Orçamento).',
   mcp_dfc_parametros: 'Versões dos Parâmetros da Projeção CEF por obra (sienge_id, versao): cto, valor_financiamento_pj (teto), pct_amortizacao_pj, taxa_juros_mes, data_demanda_minima, data_inicio_ciclo, data_fim_ciclo, tempo_assinatura_registro_meses.',
   mcp_dfc_avanco_manual: 'Avanço de obra digitado (sienge_id da obra, mes, percentual).',

@@ -15,6 +15,14 @@ const valorSchema = z
   .refine((v) => Math.abs(v) < 1e15, 'Valor grande demais.')
   .nullable();
 const arred = (v) => (v === null || v === undefined ? null : Math.round(v * 100) / 100);
+// Tipo de parcela (03/12/2026): nas máscaras com Detalhamento "Tipo de parcela" (aba Máscaras), o valor digitado num tipo
+// escolhido SUBSTITUI o da integração (Projeção CEF / Aging) naquele mês; 0 zera; null volta ao da integração. Vazio = conta do plano.
+const tipoSchema = z
+  .string()
+  .max(20)
+  .optional()
+  .describe('Tipo de parcela (sigla, ex.: PM) quando a natureza é assumida por uma máscara por tipo de parcela (veja dfc_informado_contas): o valor SUBSTITUI o da integração (Projeção CEF / Aging) naquele mês; 0 zera; null volta ao da integração. Vazio = conta do plano de contas.');
+const tipoTxt = (t) => (t ? ` · tipo ${t}` : '');
 
 // Nomes de centros e naturezas pra devolver legível.
 async function nomes(empresaId, centroIds, siengeIds) {
@@ -29,7 +37,8 @@ const contas = {
   name: 'dfc_informado_contas',
   description:
     'Onde dá para inserir/atualizar valores do Orçamento: centros de custo (com Projeta DFC) × naturezas com Origem Projeção ' +
-    '"HORIZON - INFORMADO" no plano do centro. Com inicio/fim, traz os valores digitados hoje em cada mês (ainda não salvos ' +
+    '"HORIZON - INFORMADO" no plano do centro e, nas máscaras com Detalhamento "Tipo de parcela", a natureza da máscara × ' +
+    'cada tipo de parcela escolhido (campo tipo_parcela — passe-o em dfc_informado_gravar; substitui o valor da integração). Com inicio/fim, traz os valores digitados hoje em cada mês (ainda não salvos ' +
     'em versão ou já salvos). Use antes de dfc_informado_gravar para achar o centro e a natureza certos. Só essas contas ' +
     'podem ser alteradas — as demais origens (Aging, Projeção CEF, Orçamento Empresarial) vêm das integrações.',
   inputSchema: {
@@ -48,7 +57,7 @@ const contas = {
       todos
         .filter((v) => v.mes >= inicio && v.mes <= fim)
         .forEach((v) => {
-          const k = `${v.centro_id}|${v.sienge_id}`;
+          const k = `${v.centro_id}|${v.sienge_id}|${v.tipo_parcela || ''}`;
           if (!valores.has(k)) valores.set(k, {});
           valores.get(k)[v.mes] = r2(v.valor);
         });
@@ -59,7 +68,8 @@ const contas = {
       porCentro.get(l.centro_id).naturezas.push({
         id: l.sienge_id,
         natureza: l.natureza,
-        ...(inicio ? { valores: valores.get(`${l.centro_id}|${l.sienge_id}`) || {} } : {}),
+        ...(l.tipo_parcela ? { tipo_parcela: l.tipo_parcela, tipo_parcela_nome: l.tipo_nome || null } : {}),
+        ...(inicio ? { valores: valores.get(`${l.centro_id}|${l.sienge_id}|${l.tipo_parcela || ''}`) || {} } : {}),
       });
     });
     return [...porCentro.values()];
@@ -79,6 +89,7 @@ const gravar = {
         z.object({
           centro: z.union([z.string(), z.number()]).describe('Centro de custo (id ou nome).'),
           natureza: z.union([z.string(), z.number()]).describe('Natureza (id, código ou nome).'),
+          tipo_parcela: tipoSchema,
           mes: mesSchema.describe('Mês (AAAA-MM).'),
           valor: valorSchema.describe('R$ com sinal (saída negativa). 0 ou null limpa.'),
         })
@@ -96,9 +107,15 @@ const gravar = {
       if (!centroCache.has(kc)) centroCache.set(kc, (await resolverCentros(empresaId, [l.centro]))[0]);
       const kn = String(l.natureza);
       if (!natCache.has(kn)) natCache.set(kn, (await resolverNatureza(empresaId, l.natureza)).sienge_id);
-      itens.push({ centro_id: centroCache.get(kc), sienge_id: natCache.get(kn), mes: l.mes, valor: arred(l.valor) });
+      itens.push({
+        centro_id: centroCache.get(kc),
+        sienge_id: natCache.get(kn),
+        tipo_parcela: String(l.tipo_parcela || '').trim(),
+        mes: l.mes,
+        valor: arred(l.valor),
+      });
     }
-    const chaves = new Set(itens.map((i) => `${i.centro_id}|${i.sienge_id}|${i.mes}`));
+    const chaves = new Set(itens.map((i) => `${i.centro_id}|${i.sienge_id}|${i.tipo_parcela}|${i.mes}`));
     if (chaves.size !== itens.length) throw falha('Há o mesmo centro × natureza × mês repetido na lista. Mande cada mês uma vez só.');
     let gravados;
     try {
@@ -114,7 +131,7 @@ const gravar = {
       aviso: 'Valores gravados como digitados. Entram no DFC depois de dfc_informado_salvar_versao (ou "Salvar Versão" na tela).',
       itens: gravados.map((g) => ({
         centro: `${g.centro_id} ${n.centro.get(g.centro_id) || ''}`.trim(),
-        natureza: `${g.sienge_id} ${n.natureza.get(g.sienge_id) || ''}`.trim(),
+        natureza: `${g.sienge_id} ${n.natureza.get(g.sienge_id) || ''}`.trim() + tipoTxt(g.tipo_parcela),
         mes: g.mes,
         de: g.anterior,
         para: g.valor,
@@ -132,18 +149,24 @@ const replicar = {
   inputSchema: {
     centro: z.union([z.string(), z.number()]).describe('Centro de custo (id ou nome).'),
     natureza: z.union([z.string(), z.number()]).describe('Natureza (id, código ou nome).'),
+    tipo_parcela: tipoSchema,
     de: mesSchema.describe('Primeiro mês (AAAA-MM).'),
     ate: mesSchema.describe('Último mês (AAAA-MM).'),
     valor: z.number().finite().refine((v) => v !== 0 && Math.abs(v) < 1e15, 'Valor inválido (para limpar use dfc_informado_gravar com null).'),
   },
-  handler: ferramenta(async (empresaId, { centro, natureza, de, ate, valor }, ctx) => {
+  handler: ferramenta(async (empresaId, { centro, natureza, tipo_parcela: tipo = '', de, ate, valor }, ctx) => {
     const [centroId] = await resolverCentros(empresaId, [centro]);
     const nat = await resolverNatureza(empresaId, natureza);
     try {
-      const r = await informado.replicar(empresaId, { centro_id: centroId, sienge_id: nat.sienge_id, de, ate, valor: arred(valor) }, ctx.usuarioId, 'MCP');
+      const r = await informado.replicar(
+        empresaId,
+        { centro_id: centroId, sienge_id: nat.sienge_id, tipo_parcela: tipo, de, ate, valor: arred(valor) },
+        ctx.usuarioId,
+        'MCP'
+      );
       return {
         centro: centroId,
-        natureza: `${nat.sienge_id} ${nat.name}`,
+        natureza: `${nat.sienge_id} ${nat.name}${tipoTxt(r.tipo_parcela)}`,
         meses: r.meses,
         valor: r.valor,
         pendente_de_salvar: true,
@@ -183,7 +206,7 @@ const salvarVersao = {
         itens: pend.slice(0, 300).map((p) => ({
           tipo: p.tipo,
           centro: `${p.centro_id} ${n.centro.get(p.centro_id) || ''}`.trim(),
-          natureza: `${p.sienge_id} ${n.natureza.get(p.sienge_id) || ''}`.trim(),
+          natureza: `${p.sienge_id} ${n.natureza.get(p.sienge_id) || ''}`.trim() + tipoTxt(p.tipo_parcela),
           mes: p.mes,
           de: p.valor_anterior === null ? null : r2(p.valor_anterior),
           para: p.valor_novo === null ? null : r2(p.valor_novo),

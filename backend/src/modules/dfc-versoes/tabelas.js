@@ -48,7 +48,7 @@ const CONFIG = [
     tabela: 'dfc_orcamento_informado',
     filtro: daEmpresa,
     restaura: true,
-    pk: ['empresa_id', 'centro_id', 'sienge_id', 'mes'],
+    pk: ['empresa_id', 'centro_id', 'sienge_id', 'tipo_parcela', 'mes'],
     existe: centroExiste('centro_id'),
   },
   // O Orçamento consolidado (o que o "Gerar orçamento" grava). Só volta a linha cuja geração ainda existe.

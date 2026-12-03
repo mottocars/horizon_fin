@@ -20,8 +20,8 @@ export function salvarVersaoOrcamentoDfc(empresaId, { periodos = 'todos' } = {})
 }
 
 // Log de alterações de um valor: { historico: [...], pendente: {...} | null }.
-export function getLogOrcamentoDfc(empresaId, { centroId, siengeId, mes }) {
+export function getLogOrcamentoDfc(empresaId, { centroId, siengeId, mes, tipoParcela = '' }) {
   return http
-    .get(`/dfc-orcamento/${empresaId}/log`, { params: { centro: centroId, conta: siengeId, mes } })
+    .get(`/dfc-orcamento/${empresaId}/log`, { params: { centro: centroId, conta: siengeId, mes, ...(tipoParcela ? { tipo: tipoParcela } : {}) } })
     .then((res) => res.data);
 }

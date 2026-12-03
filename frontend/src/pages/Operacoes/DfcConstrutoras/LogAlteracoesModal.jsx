@@ -92,7 +92,7 @@ export default function LogAlteracoesModal({ open, onClose, empresaId, alvo }) {
     if (!open || !alvo) return;
     setLog(null);
     setErro('');
-    getLogOrcamentoDfc(empresaId, { centroId: alvo.centroId, siengeId: alvo.contaId, mes: alvo.mes })
+    getLogOrcamentoDfc(empresaId, { centroId: alvo.centroId, siengeId: alvo.contaId, mes: alvo.mes, tipoParcela: alvo.tipoParcela || '' })
       .then(setLog)
       .catch((e) => setErro(e.response?.data?.message || 'Não foi possível carregar o log.'));
   }, [open, alvo, empresaId]);

@@ -12,6 +12,12 @@ const { CORES, FORMATOS, borda, preencher, dataExcel, dataHoraExcel, cabecalho, 
 // - importar(): lê esse Excel e grava os valores como HORIZON - INFORMADO (via = 'PLANILHA'), como se
 //   tivessem sido digitados — entram na próxima "Salvar Versão". Primeiro a prévia (o que muda e os erros
 //   por linha); com `aplicar`, grava. Célula vazia limpa o valor.
+// - Tipo de parcela (03/12/2026): as máscaras com Detalhamento "Tipo de parcela" entram também — uma linha por
+//   centro × conta da máscara × tipo de parcela escolhido × mês (coluna "Tipo parcela" = "SIGLA · NOME"; vazia nas
+//   contas do plano), com o valor que vale hoje: o digitado, se houver, senão o da última versão salva (o da
+//   integração — Projeção CEF / Aging). Na importação, só o que mudou em relação a esse valor vira digitado (e passa a
+//   SUBSTITUIR o da integração); 0 zera; célula vazia tira o digitado (volta ao da integração). A importação acha as
+//   colunas pelo cabeçalho: o layout de antes (sem a coluna) continua sendo aceito, só com as contas do plano.
 
 const ABA = 'Orçamento';
 const ABA_META = '_horizon';
@@ -22,12 +28,18 @@ const COLUNAS = [
   ['ID Natureza', 11],
   ['Código', 13],
   ['Natureza', 38],
+  ['Tipo parcela', 26],
   ['Máscara nível 1', 28],
   ['Máscara nível 2', 30],
   ['Mês', 11],
   ['Valor (R$)', 16],
 ];
-const COL = { centro: 1, natureza: 3, mes: 8, valor: 9 };
+const COL = { centro: 1, natureza: 3, tipo: 6, mes: 9, valor: 10 };
+// "PM · PARCELA MENSAL" -> "PM" (a sigla é o que vale; o nome é só pra leitura).
+const siglaDaCelula = (v) => {
+  const t = String((typeof v === 'object' && v?.result !== undefined ? v.result : v) ?? '').trim();
+  return t.split(' · ')[0].trim();
+};
 const LINHA_CAB = 6;
 const MAX_LINHAS = 50000;
 const MESES_MINIMO = 24;
@@ -48,8 +60,34 @@ function erro(status, message) {
 // Combinações centro × natureza INFORMADO, ordenadas como na planilha.
 async function combinacoes(empresaId) {
   const lista = await informado.contasInformadas(empresaId);
-  if (!lista.length) throw erro(400, 'Nenhuma natureza com Origem Projeção "HORIZON - INFORMADO" nos centros com Projeta DFC (aba Plano Contas).');
+  if (!lista.length) {
+    throw erro(
+      400,
+      'Nenhuma natureza com Origem Projeção "HORIZON - INFORMADO" (aba Plano Contas) nem máscara por tipo de parcela com tipos escolhidos (aba Máscaras) nos centros com Projeta DFC.'
+    );
+  }
   return lista;
+}
+
+// Tipos de parcela: o valor que vale hoje em cada centro|conta|tipo|mês — o digitado (inclusive 0), senão o da
+// última versão salva. Map chave -> { valor, digitado }.
+async function efetivosTipo(empresaId) {
+  const [{ rows: versao }, { rows: digitados }] = await Promise.all([
+    pool.query(
+      `SELECT centro_id, sienge_id, tipo_parcela, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_valores
+        WHERE empresa_id = $1 AND tipo_parcela <> '' AND sienge_id > 0`,
+      [empresaId]
+    ),
+    pool.query(
+      `SELECT centro_id, sienge_id, tipo_parcela, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_informado
+        WHERE empresa_id = $1 AND tipo_parcela <> '' AND valor IS NOT NULL`,
+      [empresaId]
+    ),
+  ]);
+  const chave = (r) => `${r.centro_id}|${r.sienge_id}|${r.tipo_parcela}|${r.mes}`;
+  const mapa = new Map(versao.map((r) => [chave(r), { valor: Number(r.valor), digitado: false }]));
+  digitados.forEach((r) => mapa.set(chave(r), { valor: Number(r.valor), digitado: true }));
+  return mapa;
 }
 
 async function ultimaVersao(empresaId) {
@@ -63,12 +101,12 @@ async function ultimaVersao(empresaId) {
 
 // ─── Layout ─────────────────────────────────────────────────────────────────────────────────────
 async function layout(empresaId, usuarioId) {
-  const [lista, cls, versao, { rows: valores }, { rows: [ultimoMes] }, { rows: emp }, { rows: usu }] = await Promise.all([
+  const [lista, cls, versao, { rows: valores }, { rows: [ultimoMes] }, { rows: emp }, { rows: usu }, efetivos] = await Promise.all([
     combinacoes(empresaId),
     classificador(empresaId),
     ultimaVersao(empresaId),
     pool.query(
-      `SELECT centro_id, sienge_id, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_valores
+      `SELECT centro_id, sienge_id, tipo_parcela, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_valores
         WHERE empresa_id = $1 AND origem = $2`,
       [empresaId, informado.ORIGEM]
     ),
@@ -78,6 +116,7 @@ async function layout(empresaId, usuarioId) {
     ]),
     pool.query(`SELECT COALESCE(NULLIF(nome_fantasia, ''), razao_social) AS nome FROM empresas WHERE id = $1`, [empresaId]),
     pool.query('SELECT nome FROM usuarios WHERE id = $1', [usuarioId]),
+    efetivosTipo(empresaId),
   ]);
   const inicio = mesDeHoje();
   const minimo = somarMeses(inicio, MESES_MINIMO - 1);
@@ -85,7 +124,7 @@ async function layout(empresaId, usuarioId) {
   const ultimoInformado = ultimoMes?.mes && ultimoMes.mes > minimo ? ultimoMes.mes : minimo;
   const fim = ultimoInformado > maximo ? maximo : ultimoInformado;
   const meses = mesesEntre(inicio, fim);
-  const valor = new Map(valores.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.mes}`, Number(v.valor)]));
+  const valor = new Map(valores.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.tipo_parcela || ''}|${v.mes}`, Number(v.valor)]));
   const empresa = emp[0]?.nome || `Empresa ${empresaId}`;
 
   const wb = new ExcelJS.Workbook();
@@ -110,16 +149,20 @@ async function layout(empresaId, usuarioId) {
   let linha = LINHA_CAB + 1;
   lista.forEach((c) => {
     const conta = cls.conta(c.sienge_id);
-    const m = cls.classificar(c.centro_id, c.sienge_id);
+    const tipo = c.tipo_parcela || '';
+    const m = cls.classificar(c.centro_id, c.sienge_id, tipo);
+    const rotuloTipo = tipo ? (c.tipo_nome ? `${tipo} · ${c.tipo_nome}` : tipo) : '';
     meses.forEach((mes) => {
       const r = sh.getRow(linha);
-      const v = valor.get(`${c.centro_id}|${c.sienge_id}|${mes}`);
+      const k = `${c.centro_id}|${c.sienge_id}|${tipo}|${mes}`;
+      const v = tipo ? efetivos.get(k)?.valor : valor.get(k);
       r.values = [
         c.centro_id,
         c.centro,
         c.sienge_id,
         conta.codigo,
         conta.name || c.natureza,
+        rotuloTipo,
         m ? cls.nomeMascara[m.n1] : '',
         m ? cls.nomeMascara[m.n2] : '',
         dataExcel(mes),
@@ -168,11 +211,13 @@ async function layout(empresaId, usuarioId) {
     ['1. Altere somente a coluna "Valor (R$)" (em amarelo). As demais colunas e as linhas estão travadas.'],
     ['2. Saídas (despesas) com sinal NEGATIVO; entradas com sinal positivo. Ex.: um gasto de 1.500 = -1500.'],
     ['3. Para limpar o valor de um mês, apague a célula (deixe vazia).'],
-    ['4. Use o filtro do cabeçalho para achar centro, natureza ou mês. Não inclua nem apague linhas.'],
+    ['4. Use o filtro do cabeçalho para achar centro, natureza, tipo de parcela ou mês. Não inclua nem apague linhas.'],
     ['5. No Horizon Fin: DFC Construtoras › Projeções › Nova versão › Planilha Orçamentária › Importar.'],
     ['   O sistema mostra uma prévia (o que muda e eventuais erros) antes de gravar.'],
     ['6. Os valores importados entram como HORIZON - INFORMADO e só valem no Orçamento depois de "Salvar versão".'],
     ['Só aparecem naturezas com Origem Projeção "HORIZON - INFORMADO" nos centros com "Projeta DFC". Para incluir outra, ajuste a aba Plano Contas e baixe o layout de novo.'],
+    ['Contas detalhadas por tipo de parcela (aba Máscaras) aparecem uma linha por tipo de parcela (coluna "Tipo parcela"), já com o valor projetado pela integração (Projeção CEF / Aging do Sienge) ou o que foi digitado.'],
+    ['   Nelas, o valor que você alterar SUBSTITUI o da integração naquele mês (0 zera). Apagar a célula volta ao valor da integração. Linhas não alteradas continuam seguindo a integração.'],
   ].forEach(([t, titulo], i) => {
     const c = ins.getCell(i + 2, 2);
     c.value = t;
@@ -240,23 +285,35 @@ async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = f
   if (empresaArquivo && empresaArquivo !== Number(empresaId)) {
     throw erro(400, 'Esta planilha foi gerada para outra empresa. Baixe o layout da empresa selecionada.');
   }
-  // Cabeçalho: confere as colunas-chave.
-  const cab = (k) => String(sh.getRow(LINHA_CAB).getCell(k).value || '').trim();
-  if (cab(COL.centro) !== COLUNAS[0][0] || cab(COL.natureza) !== COLUNAS[2][0] || cab(COL.mes) !== COLUNAS[7][0] || !cab(COL.valor).startsWith('Valor')) {
+  // Cabeçalho: acha as colunas-chave pelo nome (o layout de antes não tem "Tipo parcela").
+  const cabecalhos = new Map();
+  sh.getRow(LINHA_CAB).eachCell((cell, k) => {
+    const nome = String(cell.value || '').trim();
+    if (nome && !cabecalhos.has(nome)) cabecalhos.set(nome, k);
+  });
+  const col = {
+    centro: cabecalhos.get('ID Centro'),
+    natureza: cabecalhos.get('ID Natureza'),
+    tipo: cabecalhos.get('Tipo parcela'),
+    mes: cabecalhos.get('Mês'),
+    valor: [...cabecalhos].find(([nome]) => nome.startsWith('Valor'))?.[1],
+  };
+  if (!col.centro || !col.natureza || !col.mes || !col.valor) {
     throw erro(400, 'O cabeçalho da planilha não é o do layout do orçamento (colunas ID Centro, ID Natureza, Mês e Valor). Baixe o layout de novo.');
   }
 
-  const permitidas = new Set((await combinacoes(empresaId)).map((c) => `${c.centro_id}|${c.sienge_id}`));
+  const permitidas = new Set((await combinacoes(empresaId)).map((c) => `${c.centro_id}|${c.sienge_id}|${c.tipo_parcela || ''}`));
   const erros = [];
   const itens = [];
   const vistos = new Map();
   const ultima = Math.min(sh.rowCount, LINHA_CAB + MAX_LINHAS);
   for (let n = LINHA_CAB + 1; n <= ultima; n += 1) {
     const r = sh.getRow(n);
-    const c = r.getCell(COL.centro).value;
-    const nat = r.getCell(COL.natureza).value;
-    const mesV = r.getCell(COL.mes).value;
-    const valV = r.getCell(COL.valor).value;
+    const c = r.getCell(col.centro).value;
+    const nat = r.getCell(col.natureza).value;
+    const tipo = col.tipo ? siglaDaCelula(r.getCell(col.tipo).value) : '';
+    const mesV = r.getCell(col.mes).value;
+    const valV = r.getCell(col.valor).value;
     if ([c, nat, mesV, valV].every((x) => x === null || x === undefined || x === '')) continue;
     const centroId = inteiro(c);
     const siengeId = inteiro(nat);
@@ -275,33 +332,48 @@ async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = f
       falha(`Valor "${typeof valV === 'object' ? JSON.stringify(valV) : valV}" não é um número.`);
       continue;
     }
-    if (!permitidas.has(`${centroId}|${siengeId}`)) {
-      falha(`Centro ${centroId} × natureza ${siengeId} não é HORIZON - INFORMADO (ou o centro não tem Projeta DFC).`);
+    if (!permitidas.has(`${centroId}|${siengeId}|${tipo}`)) {
+      falha(
+        tipo
+          ? `Centro ${centroId} × natureza ${siengeId} × tipo de parcela ${tipo} não está escolhido numa máscara da conta (aba Máscaras › Tipo parcelas) ou o centro não tem Projeta DFC.`
+          : `Centro ${centroId} × natureza ${siengeId} não é HORIZON - INFORMADO (ou o centro não tem Projeta DFC).`
+      );
       continue;
     }
-    const chave = `${centroId}|${siengeId}|${mes}`;
+    const chave = `${centroId}|${siengeId}|${tipo}|${mes}`;
     if (vistos.has(chave)) {
-      falha(`Repetida (mesmo centro, natureza e mês da linha ${vistos.get(chave)}).`);
+      falha(`Repetida (mesmo centro, natureza, tipo de parcela e mês da linha ${vistos.get(chave)}).`);
       continue;
     }
     vistos.set(chave, n);
-    itens.push({ centro_id: centroId, sienge_id: siengeId, mes, valor: valor === 0 ? null : valor });
+    // No tipo de parcela, 0 zera (fica gravado); na conta do plano, 0 limpa.
+    itens.push({ centro_id: centroId, sienge_id: siengeId, tipo_parcela: tipo, mes, valor: valor === 0 && !tipo ? null : valor });
   }
   if (sh.rowCount > LINHA_CAB + MAX_LINHAS) erros.push({ linha: null, erro: `Mais de ${MAX_LINHAS} linhas: só as primeiras foram lidas.` });
   if (!itens.length && !erros.length) throw erro(400, 'A planilha não tem linhas de orçamento.');
 
   // Diferença para o que está digitado hoje (HORIZON - INFORMADO, ainda não salvo ou já salvo).
   const { rows: atuais } = await pool.query(
-    `SELECT centro_id, sienge_id, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_informado WHERE empresa_id = $1`,
+    `SELECT centro_id, sienge_id, tipo_parcela, to_char(mes, 'YYYY-MM') AS mes, valor FROM dfc_orcamento_informado WHERE empresa_id = $1`,
     [empresaId]
   );
-  const atual = new Map(atuais.map((a) => [`${a.centro_id}|${a.sienge_id}|${a.mes}`, a.valor === null ? null : Number(a.valor)]));
+  const chaveDe = (a) => `${a.centro_id}|${a.sienge_id}|${a.tipo_parcela || ''}|${a.mes}`;
+  const atual = new Map(atuais.map((a) => [chaveDe(a), a.valor === null ? null : Number(a.valor)]));
+  // Tipo de parcela: compara com o valor que vale hoje (o digitado ou o da versão, como no layout). Vazio só muda
+  // quando há digitado (tira o digitado e volta ao da integração); número igual ao que vale não vira digitado.
+  const efetivos = itens.some((it) => it.tipo_parcela) ? await efetivosTipo(empresaId) : new Map();
   const mudancas = itens
-    .map((it) => ({ ...it, anterior: atual.get(`${it.centro_id}|${it.sienge_id}|${it.mes}`) ?? null }))
-    .filter((it) => centavos(it.anterior) !== centavos(it.valor));
+    .map((it) => {
+      if (!it.tipo_parcela) return { ...it, anterior: atual.get(chaveDe(it)) ?? null };
+      const e = efetivos.get(chaveDe(it));
+      if (it.valor === null) return e?.digitado ? { ...it, anterior: e.valor, volta_integracao: true } : null;
+      return centavos(it.valor) === centavos(e?.valor ?? 0) ? null : { ...it, anterior: e ? e.valor : null };
+    })
+    .filter((it) => it && centavos(it.anterior) !== centavos(it.valor));
+  const semMudanca = itens.length - mudancas.length;
   const resumo = {
     linhas: itens.length,
-    sem_mudanca: itens.length - mudancas.length,
+    sem_mudanca: semMudanca,
     incluidos: mudancas.filter((m) => m.anterior === null && m.valor !== null).length,
     alterados: mudancas.filter((m) => m.anterior !== null && m.valor !== null).length,
     limpos: mudancas.filter((m) => m.valor === null).length,
@@ -326,7 +398,7 @@ async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = f
 
   await informado.gravarVarios(
     empresaId,
-    mudancas.map(({ centro_id, sienge_id, mes, valor }) => ({ centro_id, sienge_id, mes, valor })),
+    mudancas.map(({ centro_id, sienge_id, tipo_parcela, mes, valor }) => ({ centro_id, sienge_id, tipo_parcela, mes, valor })),
     usuarioId,
     'PLANILHA'
   );

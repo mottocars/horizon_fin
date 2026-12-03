@@ -47,7 +47,12 @@ function regrasParcela(mascaras) {
     if (!lista) return null;
     return (lista.find((m) => tipo && m.tipos.includes(tipo)) || lista[0]).id;
   };
-  return { assumida, mascaraDe, cef, aging, cefPorOrigem, contas: [...porConta.keys()] };
+  // Valor editável (03/12/2026): o tipo de parcela escolhido numa máscara da conta aceita um valor digitado (aba
+  // Orçamentos / Planilha Orçamentária / MCP) que SUBSTITUI o da integração. Devolve { id, tipos } ou null.
+  const tipoEditavel = (conta, tipo) => (tipo ? (porConta.get(Number(conta)) || []).find((m) => m.tipos.includes(tipo)) || null : null);
+  // Todas as máscaras por tipo de parcela: [{ mascaraId, conta, tipos }].
+  const todas = [...porConta].flatMap(([conta, lista]) => lista.map((m) => ({ mascaraId: m.id, conta, tipos: m.tipos })));
+  return { assumida, mascaraDe, tipoEditavel, todas, cef, aging, cefPorOrigem, contas: [...porConta.keys()] };
 }
 
 // Nome da linha de um tipo de parcela na DFC: "PM · PARCELA MENSAL"; '' = sem tipo.

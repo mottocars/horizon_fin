@@ -11,9 +11,14 @@ const valorSchema = z.coerce
   .refine((v) => Math.abs(v) < 1e15, 'Valor grande demais.')
   .transform((v) => Math.round(v * 100) / 100);
 
+// Tipo de parcela da máscara com HORIZON - INFORMADO (vazio = conta do plano de contas).
+const tipoSchema = z.string().trim().max(20, 'Tipo de parcela inválido.').optional().default('');
+const doTipo = (tipo) => (tipo ? ` · tipo de parcela ${tipo}` : '');
+
 const salvarSchema = z.object({
   centro_id: idSchema('Centro de custo'),
   sienge_id: idSchema('Conta'),
+  tipo_parcela: tipoSchema,
   mes: mesSchema,
   valor: z.union([z.null(), valorSchema]),
 });
@@ -21,6 +26,7 @@ const salvarSchema = z.object({
 const replicarSchema = z.object({
   centro_id: idSchema('Centro de custo'),
   sienge_id: idSchema('Conta'),
+  tipo_parcela: tipoSchema,
   de: mesSchema,
   ate: mesSchema,
   valor: valorSchema,
@@ -53,11 +59,11 @@ async function salvar(req, res, next) {
     const r = await service.salvar(empresaId, dados, req.user.id);
     // Versões da DFC: o carimbo (aba Versões › Projeções) — um por centro × conta (os meses digitados em seguida juntam).
     await carimbar(req, {
-      descricao: `HORIZON - INFORMADO: ${await rotuloCentro(empresaId, dados.centro_id)} · conta ${await rotuloConta(empresaId, dados.sienge_id)} — ${mesBR(
+      descricao: `HORIZON - INFORMADO: ${await rotuloCentro(empresaId, dados.centro_id)} · conta ${await rotuloConta(empresaId, dados.sienge_id)}${doTipo(dados.tipo_parcela)} — ${mesBR(
         dados.mes
       )} = ${dados.valor === null || dados.valor === 0 ? '(vazio)' : moeda(dados.valor)}.`,
       detalhes: dados,
-      chave: `informado:${dados.centro_id}:${dados.sienge_id}:${dados.mes}`,
+      chave: `informado:${dados.centro_id}:${dados.sienge_id}:${dados.tipo_parcela}:${dados.mes}`,
     });
     res.json(r);
   } catch (err) {
@@ -71,7 +77,7 @@ async function replicar(req, res, next) {
     const dados = replicarSchema.parse(req.body);
     const r = await service.replicar(empresaId, dados, req.user.id);
     await carimbar(req, {
-      descricao: `HORIZON - INFORMADO: ${await rotuloCentro(empresaId, dados.centro_id)} · conta ${await rotuloConta(empresaId, dados.sienge_id)} — replicou ${moeda(
+      descricao: `HORIZON - INFORMADO: ${await rotuloCentro(empresaId, dados.centro_id)} · conta ${await rotuloConta(empresaId, dados.sienge_id)}${doTipo(dados.tipo_parcela)} — replicou ${moeda(
         dados.valor
       )} de ${mesBR(dados.de)} até ${mesBR(dados.ate)}.`,
       detalhes: dados,

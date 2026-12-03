@@ -158,10 +158,11 @@ export default function ImportarPlanilhaOrcamentariaModal({ open, onClose, empre
                         </thead>
                         <tbody>
                           {previa.mudancas.map((m) => (
-                            <tr key={`${m.centro_id}|${m.sienge_id}|${m.mes}`} className="border-t border-gray-100">
+                            <tr key={`${m.centro_id}|${m.sienge_id}|${m.tipo_parcela || ''}|${m.mes}`} className="border-t border-gray-100">
                               <td className="px-3 py-1.5 text-gray-700">{m.centro}</td>
                               <td className="px-3 py-1.5 text-gray-700">
                                 <span className="text-gray-400">{m.sienge_id}</span> {m.natureza}
+                                {m.tipo_parcela && <span className="text-gray-500"> · tipo {m.tipo_parcela}</span>}
                               </td>
                               <td className="px-3 py-1.5 text-gray-600">{rotuloMes(m.mes)}</td>
                               <td className="px-3 py-1.5 text-right font-mono text-gray-500">{moeda(m.anterior)}</td>

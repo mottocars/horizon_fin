@@ -24,12 +24,12 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
-import { listDfcMascaras } from '../../../api/dfcMascaras.api';
+import { listDfcMascaras, listTiposParcelaDfc } from '../../../api/dfcMascaras.api';
 import { listContas } from '../../../api/planosFinanceirosSienge.api';
 import { listTodasClassificacoesPlanoDfc } from '../../../api/dfcPlanoContas.api';
 import { getOrcamentoProjecaoCef } from '../../../api/dfcProjecaoCef.api';
 import { getOrcamentoDfc, getRascunhoOrcamentoDfc, salvarVersaoOrcamentoDfc } from '../../../api/dfcOrcamento.api';
-import { regrasParcela } from './regrasParcela';
+import { regrasParcela, SEM_TIPO } from './regrasParcela';
 import { useAlert, useConfirm } from '../../../confirm/ConfirmContext';
 import {
   listOrcamentoInformadoDfc,
@@ -66,6 +66,18 @@ function mesesEntre(inicio, fim) {
 // Chave da linha de conta nos valores: o código da conta ou, na conta assumida por uma máscara por tipo
 // de parcela, 'conta@máscara' (a mesma conta aparece em cada máscara que a assume).
 const idValor = (c) => c.chaveValor ?? c.sienge_id;
+// Máscara com Detalhamento "Tipo de parcela" (aba Máscaras): uma linha por tipo de parcela — chave 'conta@máscara@tipo'.
+// Na nova versão, o tipo escolhido na máscara é editável: o valor digitado SUBSTITUI o da integração (Projeção CEF /
+// Aging) naquele mês; 0 zera; apagar volta ao da integração.
+const chaveTipo = (conta, mascaraId, tipo) => `${conta}@${mascaraId}@${tipo}`;
+function tipoDaChave(chave) {
+  const m = /^(\d+)@(\d+)@(.+)$/.exec(typeof chave === 'string' ? chave : '');
+  return m ? { conta: Number(m[1]), tipo: m[3] } : null;
+}
+// Chave do valor digitado (HORIZON - INFORMADO): centro|conta|mês e, no tipo de parcela, |tipo no fim.
+const chaveInformado = (centro, conta, mes, tipo = '') => `${centro}|${conta}|${mes}${tipo ? `|${tipo}` : ''}`;
+const informadosPorChave = (lista) =>
+  Object.fromEntries(lista.map((v) => [chaveInformado(v.centro_id, v.sienge_id, v.mes, v.tipo_parcela || ''), v.valor]));
 
 // Mesma lógica de PlanoFinanceiroDetalhe.jsx::formatarCodigoMascara (duplicada aqui de
 // propósito — telas não importam umas das outras nesse projeto).
@@ -88,6 +100,10 @@ function codigoFormatado(conta) {
   return segmentos.length > 0 ? segmentos.join('.') : digitos;
 }
 
+// "PM · PARCELA MENSAL" (só a sigla quando o Sienge não tem nome).
+const rotuloTipo = (conta) =>
+  !conta.tipoParcela ? SEM_TIPO : conta.nomeTipo ? `${conta.tipoParcela} · ${conta.nomeTipo}` : conta.tipoParcela;
+
 function dinheiro(v) {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -98,16 +114,21 @@ function dinheiro(v) {
 // digitado, se houver. Mesmo par de cores das outras abas: âmbar sem valor, azul claro com valor.
 // `valor` é o digitado (rascunho); `pendente` = difere da versão salva (`valorVersao`) — borda
 // tracejada laranja, só entra no Orçamento ao gravar o orçamento gerado ("Gerar orçamento").
-function CelulaInformada({ valor, pendente, valorVersao, onCommit, onMenu }) {
+// Tipo de parcela (`porTipo`): `base` = o valor da integração (Projeção CEF / Aging), mostrado enquanto não há
+// digitado (borda cinza); o digitado o substitui (azul) — 0 fica como zerado; apagar volta ao da integração.
+function CelulaInformada({ valor, pendente, valorVersao, onCommit, onMenu, porTipo = false, base = null }) {
   const [texto, setTexto] = useState(null);
   const editando = texto !== null;
   const vazio = valor === null || valor === undefined;
+  const mostrado = vazio && porTipo ? base : vazio ? null : valor;
+  const semMostrado = mostrado === null || mostrado === undefined;
 
   // Valor que vale agora: o digitado (se válido) ou o gravado.
   function valorAtual() {
     if (texto === null) return vazio ? null : valor;
     const novo = interpretarValor(texto);
-    return Number.isNaN(novo) ? (vazio ? null : valor) : novo === 0 ? null : novo;
+    if (Number.isNaN(novo)) return vazio ? null : valor;
+    return novo === 0 && !porTipo ? null : novo;
   }
 
   function commit() {
@@ -115,6 +136,8 @@ function CelulaInformada({ valor, pendente, valorVersao, onCommit, onMenu }) {
     const novo = valorAtual();
     setTexto(null);
     if (novo === (vazio ? null : valor)) return;
+    // Tipo de parcela sem digitado: confirmar o próprio valor da integração não vira digitado.
+    if (porTipo && vazio && novo !== null && Math.round(novo * 100) === Math.round((base || 0) * 100)) return;
     onCommit(novo);
   }
 
@@ -123,17 +146,23 @@ function CelulaInformada({ valor, pendente, valorVersao, onCommit, onMenu }) {
       type="text"
       inputMode="decimal"
       autoComplete="off"
-      value={editando ? texto : vazio ? '' : dinheiro(valor)}
+      value={editando ? texto : semMostrado ? '' : dinheiro(mostrado)}
       placeholder="—"
-      title={
+      title={[
+        porTipo &&
+          (vazio
+            ? 'Valor da integração (Projeção CEF / Aging). Digite para substituir (0 zera).'
+            : `Valor digitado: substitui o da integração (${base === null || base === undefined ? 'sem valor' : dinheiro(base)}). Apague para voltar a ele.`),
         pendente
           ? `Pendente: só entra no Orçamento ao gravar o orçamento gerado. No orçamento gravado: ${
               valorVersao === null || valorVersao === undefined ? 'sem valor' : dinheiro(valorVersao)
             }`
-          : 'Botão direito: replicar valor até / log de alterações'
-      }
+          : 'Botão direito: replicar valor até / log de alterações',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       onFocus={(e) => {
-        setTexto(vazio ? '' : String(valor).replace('.', ','));
+        setTexto(semMostrado ? '' : String(mostrado).replace('.', ','));
         const campo = e.currentTarget;
         setTimeout(() => campo.select(), 0);
       }}
@@ -152,15 +181,19 @@ function CelulaInformada({ valor, pendente, valorVersao, onCommit, onMenu }) {
         e.preventDefault();
         const atual = valorAtual();
         commit();
-        onMenu(e, atual);
+        onMenu(e, atual ?? (porTipo ? base : null));
       }}
       className={`h-7 w-full rounded-md border px-1.5 text-right text-xs tabular-nums outline-none transition-colors placeholder:text-gray-300 focus:border-primary-500 focus:bg-white focus:ring-2 focus:ring-primary-100 ${
         pendente
           ? 'border-dashed border-orange-400 bg-orange-50'
-          : vazio
-            ? 'border-amber-200 bg-amber-50'
-            : 'border-primary-100 bg-primary-50'
-      } ${!editando && !vazio && valor < 0 ? 'text-red-600' : 'text-gray-900'}`}
+          : porTipo
+            ? vazio
+              ? 'border-gray-200 bg-white'
+              : 'border-primary-300 bg-primary-50 font-semibold'
+            : vazio
+              ? 'border-amber-200 bg-amber-50'
+              : 'border-primary-100 bg-primary-50'
+      } ${!editando && !semMostrado && mostrado < 0 ? 'text-red-600' : 'text-gray-900'}`}
     />
   );
 }
@@ -257,8 +290,9 @@ const RECUO = [12, 32, 52, 76]; // padding-left de cada nível (centro, máscara
 // Centros = todos com "Projeta DFC" (obras e administrativos). Contas analíticas sem Máscara DFC
 // entram num grupo "SEM MÁSCARA DFC" pra não sumirem; as com "Projeta DFC" desmarcado no plano do
 // centro não entram (pedido do usuário), e máscara que fica sem conta nenhuma some. Começa tudo fechado.
-// Contas com Origem Projeção "HORIZON - INFORMADO" no plano do centro: o valor é digitado na própria
-// célula, e o botão direito abre o menu "Replicar valor até" / "Log de alterações" (nas demais
+// Contas com Origem Projeção "HORIZON - INFORMADO" no plano do centro — e os tipos de parcela das máscaras com
+// Detalhamento "Tipo de parcela" (uma linha por tipo, na conta que a máscara assume; o digitado substitui o valor
+// da integração, Projeção CEF / Aging, e apagar volta a ele): o valor é digitado na própria célula, e o botão direito abre o menu "Replicar valor até" / "Log de alterações" (nas demais
 // contas, só o log).
 // VERSÕES (pedido do usuário; backend dfc-orcamento): a grade mostra uma versão salva — `versao`
 // (filtro "Versão" do topo): null = a última, ou o número. Ícone "Nova versão" do topo (janela
@@ -325,10 +359,12 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
       listTodasClassificacoesPlanoDfc(empresaId),
       getOrcamentoProjecaoCef(empresaId),
       listOrcamentoInformadoDfc(empresaId),
+      listTiposParcelaDfc(empresaId).catch(() => []),
     ])
-      .then(([centros, mascaras, contas, classificacoes, projecao, valoresInformados]) => {
-        setDados({ centros, mascaras, contas: contas.data, classificacoes, projecao });
-        setInformados(Object.fromEntries(valoresInformados.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.mes}`, v.valor])));
+      .then(([centros, mascaras, contas, classificacoes, projecao, valoresInformados, tipos]) => {
+        const nomesTipo = Object.fromEntries(tipos.map((t) => [t.sigla, t.nome]));
+        setDados({ centros, mascaras, contas: contas.data, classificacoes, projecao, nomesTipo });
+        setInformados(informadosPorChave(valoresInformados));
       })
       .catch((err) => setErroCarga(err.response?.data?.message || 'Não foi possível carregar o orçamento.'))
       .finally(() => setCarregando(false));
@@ -372,7 +408,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
     setCarregandoValores(true);
     Promise.all([getRascunhoOrcamentoDfc(empresaId, { periodos: novaVersaoPeriodos }), listOrcamentoInformadoDfc(empresaId)])
       .then(([rascunhoNovo, valoresInformados]) => {
-        setInformados(Object.fromEntries(valoresInformados.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.mes}`, v.valor])));
+        setInformados(informadosPorChave(valoresInformados));
         setNova(rascunhoNovo);
       })
       .catch((err) => setErroCarga(err.response?.data?.message || 'Não foi possível montar a nova versão.'))
@@ -394,6 +430,20 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   const filtroOrigens = useMemo(() => (origens.length ? new Set(origens) : null), [origens]);
   // Máscaras detalhadas por tipo de parcela (aba Máscaras): quem recebe cada valor da conta que assumem.
   const regras = useMemo(() => regrasParcela(dados?.mascaras), [dados]);
+  // Tipos de parcela que aparecem nos valores (versão salva e nova) de cada 'conta@máscara' — os que não estão
+  // escolhidos na máscara também ganham linha (só leitura), pra nenhum valor sumir da grade.
+  const tiposVistos = useMemo(() => {
+    const mapa = new Map();
+    [salva?.valores, nova?.valores, nova?.valores_versao].forEach((lista) =>
+      (lista || []).forEach((v) => {
+        if (!(Number(v.sienge_id) > 0) || !regras.assumida(v.sienge_id)) return;
+        const k = `${v.sienge_id}@${regras.mascaraDe(v.sienge_id, v.tipo_parcela || '')}`;
+        if (!mapa.has(k)) mapa.set(k, new Set());
+        mapa.get(k).add(v.tipo_parcela || '');
+      })
+    );
+    return mapa;
+  }, [salva, nova, regras]);
   const { centros, planoGlobal, planosCentro } = useMemo(() => {
     if (!dados) return { centros: [], planoGlobal: { estrutura: [], todasContas: [], origemDaConta: {} }, planosCentro: {} };
     const analiticas = [...dados.contas]
@@ -401,10 +451,10 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
       .sort((a, b) => String(a.sienge_id).localeCompare(String(b.sienge_id)));
     const idsNivel2 = new Set(dados.mascaras.flatMap((g) => g.filhos.map((f) => f.id)));
     // Conta assumida por máscaras detalhadas por tipo de parcela (aba Máscaras): aparece em CADA máscara
-    // que a assume, com a soma só dos tipos de parcela daquela máscara (ex.: o FI da Projeção CEF na
-    // máscara CEF, os tipos do Aging na outra) — `chaveValor` = 'conta@máscara'. Sem origem do plano (os
-    // valores vêm das origens da máscara — nada a digitar aqui); o filtro "Origem DFC" olha as origens
-    // (Tipo Projeção) da máscara.
+    // que a assume, uma linha por tipo de parcela daquela máscara (ex.: o FI da Projeção CEF na máscara CEF,
+    // os tipos do Aging na outra) — `chaveValor` = 'conta@máscara@tipo'. Os valores vêm das origens da máscara;
+    // na nova versão, o tipo escolhido na máscara é editável (o digitado substitui o da integração). O filtro
+    // "Origem DFC" olha as origens (Tipo Projeção) da máscara.
 
     function montar(classificacoes) {
       const mascaraDaConta = Object.fromEntries(classificacoes.map((c) => [c.sienge_id, c.mascara_id]));
@@ -421,11 +471,23 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
           !foraDoDfc.has(c.sienge_id) &&
           (!filtroOrigens || filtroOrigens.has(origemDaConta[c.sienge_id] ?? ORIGEM_NAO_INFORMADA))
       );
+      // Uma linha por tipo de parcela da máscara: os escolhidos (editáveis) e os que aparecem nos valores sem estar na
+      // máscara (só leitura — ex.: máscara CEF sem tipo, '' = SEM TIPO DE PARCELA).
       const daMascara = (f) =>
         !filtroOrigens || (f.parcela_origens || []).some((o) => filtroOrigens.has(o))
           ? assumidas
               .filter((c) => regras.mascarasDe(c.sienge_id).includes(f.id))
-              .map((c) => ({ ...c, chaveValor: `${c.sienge_id}@${f.id}` }))
+              .flatMap((c) => {
+                const escolhidos = regras.tiposDa(c.sienge_id, f.id);
+                const extras = [...(tiposVistos.get(`${c.sienge_id}@${f.id}`) || [])].filter((t) => !escolhidos.includes(t)).sort();
+                return [...escolhidos, ...extras].map((tipo) => ({
+                  ...c,
+                  chaveValor: chaveTipo(c.sienge_id, f.id, tipo),
+                  tipoParcela: tipo,
+                  nomeTipo: tipo ? dados.nomesTipo?.[tipo] || null : null,
+                  tipoEditavel: Boolean(tipo) && escolhidos.includes(tipo),
+                }));
+              })
           : [];
       // Máscara sem nenhuma conta com "Projeta DFC" nesse plano não aparece (pedido do usuário) —
       // tanto a de nível 2 quanto a de nível 1 que ficar sem nenhuma de nível 2.
@@ -469,7 +531,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
       planoGlobal: global,
       planosCentro: porCentro,
     };
-  }, [dados, filtroOrigens, regras]);
+  }, [dados, filtroOrigens, regras, tiposVistos]);
 
   // A conta é "HORIZON - INFORMADO" no plano que o centro usa? (o valor vem da digitação)
   const contaInformada = useCallback(
@@ -486,19 +548,24 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   const travado = useCallback((m) => Boolean(travadoAntes) && m < travadoAntes, [travadoAntes]);
 
   // Valor digitado (rascunho) de uma conta "HORIZON - INFORMADO" — o que aparece no campo.
-  const rascunho = useCallback((sid, conta, mes) => informados[`${sid}|${conta}|${mes}`] ?? null, [informados]);
+  const rascunho = useCallback(
+    (sid, conta, mes, tipo = '') => informados[chaveInformado(sid, conta, mes, tipo)] ?? null,
+    [informados]
+  );
 
   // Valores: centro -> conta -> mês -> valor. `valorConta` = o que a grade mostra — a versão salva
   // escolhida ou, na nova versão, os valores das bases (nas contas digitadas, o que está no campo);
   // `valorVersao` = a última versão salva (pra comparar na nova versão). E quando cada obra foi
   // projetada.
-  const { valorConta, valorVersao, execucaoPorCentro } = useMemo(() => {
+  const { valorConta, valorVersao, valorIntegracao, execucaoPorCentro } = useMemo(() => {
     const mapaDe = (lista) => {
       const mapa = new Map();
       // Conta de máscara por tipo de parcela: um valor por tipo — cada um soma na máscara que tem o tipo
       // ('conta@máscara', mesma regra da aba DFC).
       (lista || []).forEach((v) => {
-        const conta = regras.assumida(v.sienge_id) ? `${v.sienge_id}@${regras.mascaraDe(v.sienge_id, v.tipo_parcela || '')}` : v.sienge_id;
+        const tipo = v.tipo_parcela || '';
+        const mk = Number(v.sienge_id) > 0 && regras.assumida(v.sienge_id) ? regras.mascaraDe(v.sienge_id, tipo) : null;
+        const conta = mk === null ? v.sienge_id : chaveTipo(v.sienge_id, mk, tipo);
         const k = `${v.centro_id}|${conta}|${v.mes}`;
         mapa.set(k, (mapa.get(k) ?? 0) + Number(v.valor));
       });
@@ -507,24 +574,31 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
     const execucoes = Object.fromEntries((dados?.projecao?.execucoes || []).map((e) => [e.sienge_id, e]));
     if (previa) {
       const dasBases = mapaDe(nova.valores);
+      // Tipos de parcela: o valor da integração (sem o digitado) — mostrado quando não há digitado.
+      const daIntegracao = mapaDe(nova.valores_integracao);
       return {
         // Mês travado: o valor da versão (já em `nova.valores`), mesmo nas contas digitadas.
-        valorConta: (sid, conta, mes) =>
-          contaInformada(sid, conta) && !travado(mes) ? rascunho(sid, conta, mes) : dasBases(sid, conta, mes),
+        valorConta: (sid, conta, mes) => {
+          if (travado(mes)) return dasBases(sid, conta, mes);
+          const t = tipoDaChave(conta);
+          if (t) return rascunho(sid, t.conta, mes, t.tipo) ?? daIntegracao(sid, conta, mes);
+          return contaInformada(sid, conta) ? rascunho(sid, conta, mes) : dasBases(sid, conta, mes);
+        },
         valorVersao: mapaDe(nova.valores_versao),
+        valorIntegracao: daIntegracao,
         execucaoPorCentro: execucoes,
       };
     }
     const daVersao = mapaDe(salva?.valores);
-    return { valorConta: daVersao, valorVersao: daVersao, execucaoPorCentro: execucoes };
+    return { valorConta: daVersao, valorVersao: daVersao, valorIntegracao: daVersao, execucaoPorCentro: execucoes };
   }, [dados, salva, nova, previa, contaInformada, rascunho, travado, regras]);
   const centavos = (v) => (v === null || v === undefined ? null : Math.round(v * 100));
 
-  function trocarInformados(centroId, contaId, valoresPorMes) {
+  function trocarInformados(centroId, contaId, valoresPorMes, tipo = '') {
     setInformados((atual) => {
       const proximo = { ...atual };
       Object.entries(valoresPorMes).forEach(([mes, valor]) => {
-        const chave = `${centroId}|${contaId}|${mes}`;
+        const chave = chaveInformado(centroId, contaId, mes, tipo);
         if (valor === null) delete proximo[chave];
         else proximo[chave] = valor;
       });
@@ -533,16 +607,17 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   }
 
   // Atualiza na hora e grava; se falhar, volta o que estava.
-  async function salvarInformado(centroId, contaId, mes, valor) {
-    const anterior = informados[`${centroId}|${contaId}|${mes}`] ?? null;
-    trocarInformados(centroId, contaId, { [mes]: valor });
+  // `tipo`: tipo de parcela da máscara com HORIZON - INFORMADO ('' = conta do plano de contas).
+  async function salvarInformado(centroId, contaId, mes, valor, tipo = '') {
+    const anterior = informados[chaveInformado(centroId, contaId, mes, tipo)] ?? null;
+    trocarInformados(centroId, contaId, { [mes]: valor }, tipo);
     setErroSalvar('');
     setPendentes((n) => n + 1);
     try {
-      await salvarOrcamentoInformadoDfc(empresaId, { centroId, siengeId: contaId, mes, valor });
+      await salvarOrcamentoInformadoDfc(empresaId, { centroId, siengeId: contaId, tipoParcela: tipo, mes, valor });
       setSalvoAlgumaVez(true);
     } catch (err) {
-      trocarInformados(centroId, contaId, { [mes]: anterior });
+      trocarInformados(centroId, contaId, { [mes]: anterior }, tipo);
       setErroSalvar(err.response?.data?.message || 'Não foi possível salvar.');
     } finally {
       setPendentes((n) => n - 1);
@@ -551,17 +626,18 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
 
   // "Replicar valor até" confirmado: grava no backend e põe o valor em cada mês na tela.
   async function replicar(ate) {
-    const { centroId, contaId, mes, valor } = replicando;
+    const { centroId, contaId, tipoParcela = '', mes, valor } = replicando;
     setPendentes((n) => n + 1);
     try {
       const { meses: gravados } = await replicarOrcamentoInformadoDfc(empresaId, {
         centroId,
         siengeId: contaId,
+        tipoParcela,
         de: mes,
         ate,
         valor,
       });
-      trocarInformados(centroId, contaId, Object.fromEntries(gravados.map((m) => [m, valor])));
+      trocarInformados(centroId, contaId, Object.fromEntries(gravados.map((m) => [m, valor])), tipoParcela);
       setErroSalvar('');
       setSalvoAlgumaVez(true);
       setReplicando(null);
@@ -621,15 +697,17 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
   // contas digitadas). `valorDigitado`: o que está no campo (contas "HORIZON - INFORMADO").
   function abrirMenu(e, { centro, conta, mes, informada, valorDigitado }) {
     e.preventDefault();
-    // Linha de máscara por tipo de parcela (soma de vários tipos): sem Log de alterações.
-    if (conta.chaveValor) return;
+    // Linha de máscara por tipo de parcela (soma de vários tipos): sem Log de alterações. A linha de um tipo de
+    // parcela de máscara com HORIZON - INFORMADO tem (é um valor só, como a conta do plano).
+    if (conta.chaveValor && conta.tipoParcela === undefined) return;
     const alvo = {
       centroId: centro.sienge_id,
       contaId: conta.sienge_id,
+      tipoParcela: conta.tipoParcela || '',
       centroNome: centro.name,
-      contaRotulo: `${codigoFormatado(conta)} ${conta.name}`,
+      contaRotulo: `${codigoFormatado(conta)} ${conta.name}${conta.tipoParcela ? ` · ${rotuloTipo(conta)}` : ''}`,
       mes,
-      valor: valorVersao(centro.sienge_id, conta.sienge_id, mes),
+      valor: valorVersao(centro.sienge_id, idValor(conta), mes),
     };
     const opcoes = [];
     if (informada) {
@@ -1143,8 +1221,14 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                       })}
                                       {abertos.includes(chaveN2) &&
                                         n2.contas.map((conta) => {
-                                          // Digitável só na nova versão; numa versão salva, só leitura.
-                                          const informada = previa && contaInformada(centro.sienge_id, conta.sienge_id);
+                                          // Digitável só na nova versão; numa versão salva, só leitura. Tipo de parcela
+                                          // escolhido na máscara: digitável, substituindo o valor da integração.
+                                          const porTipo = conta.tipoParcela !== undefined;
+                                          const tipo = conta.tipoParcela || '';
+                                          const informada =
+                                            previa &&
+                                            (porTipo ? conta.tipoEditavel : !conta.chaveValor && contaInformada(centro.sienge_id, conta.sienge_id));
+                                          const chave = idValor(conta);
                                           return (
                                             <tr key={`${chaveN2}|${idValor(conta)}`} className="group/linha">
                                               <td
@@ -1155,9 +1239,18 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                                   <span className="shrink-0 text-[11px] tabular-nums text-gray-400">
                                                     {codigoFormatado(conta)}
                                                   </span>
-                                                  <span className="min-w-0 truncate text-xs text-gray-700" title={conta.name}>
-                                                    {conta.name}
-                                                  </span>
+                                                  {porTipo ? (
+                                                    <span
+                                                      className="min-w-0 truncate text-xs text-gray-700"
+                                                      title={`${conta.name} · tipo de parcela ${rotuloTipo(conta)}`}
+                                                    >
+                                                      {rotuloTipo(conta)}
+                                                    </span>
+                                                  ) : (
+                                                    <span className="min-w-0 truncate text-xs text-gray-700" title={conta.name}>
+                                                      {conta.name}
+                                                    </span>
+                                                  )}
                                                 </span>
                                               </td>
                                               {celulaTotal(
@@ -1171,9 +1264,9 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                                       celulaMes(
                                                         3,
                                                         m,
-                                                        (mes) => valorConta(centro.sienge_id, conta.sienge_id, mes),
+                                                        (mes) => valorConta(centro.sienge_id, chave, mes),
                                                         (e, mes) => abrirMenu(e, { centro, conta, mes, informada: false }),
-                                                        (mes) => valorVersao(centro.sienge_id, conta.sienge_id, mes)
+                                                        (mes) => valorVersao(centro.sienge_id, chave, mes)
                                                       )
                                                     ) : (
                                                       <td
@@ -1181,13 +1274,15 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                                         className="border-b border-l border-gray-100 bg-white px-1 py-1 group-hover/linha:bg-gray-50"
                                                       >
                                                         <CelulaInformada
-                                                          valor={rascunho(centro.sienge_id, conta.sienge_id, m)}
-                                                          valorVersao={valorVersao(centro.sienge_id, conta.sienge_id, m)}
+                                                          valor={rascunho(centro.sienge_id, conta.sienge_id, m, tipo)}
+                                                          porTipo={porTipo}
+                                                          base={porTipo ? valorIntegracao(centro.sienge_id, chave, m) : null}
+                                                          valorVersao={valorVersao(centro.sienge_id, chave, m)}
                                                           pendente={
-                                                            centavos(rascunho(centro.sienge_id, conta.sienge_id, m)) !==
-                                                            centavos(valorVersao(centro.sienge_id, conta.sienge_id, m))
+                                                            centavos(valorConta(centro.sienge_id, chave, m)) !==
+                                                            centavos(valorVersao(centro.sienge_id, chave, m))
                                                           }
-                                                          onCommit={(novo) => salvarInformado(centro.sienge_id, conta.sienge_id, m, novo)}
+                                                          onCommit={(novo) => salvarInformado(centro.sienge_id, conta.sienge_id, m, novo, tipo)}
                                                           onMenu={(e, valorDigitado) =>
                                                             abrirMenu(e, { centro, conta, mes: m, informada: true, valorDigitado })
                                                           }

@@ -27,5 +27,7 @@ export function regrasParcela(mascaras) {
   };
   // Todas as máscaras que assumem a conta, na ordem da aba.
   const mascarasDe = (conta) => (porConta.get(Number(conta)) || []).map((m) => m.id);
-  return { assumida, mascaraDe, mascarasDe };
+  // Tipos de parcela escolhidos numa máscara da conta (as linhas editáveis da aba Orçamentos).
+  const tiposDa = (conta, mascaraId) => (porConta.get(Number(conta)) || []).find((m) => m.id === mascaraId)?.tipos || [];
+  return { assumida, mascaraDe, mascarasDe, tiposDa };
 }

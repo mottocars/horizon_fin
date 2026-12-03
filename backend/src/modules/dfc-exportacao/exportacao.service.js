@@ -137,13 +137,13 @@ async function baseProjetado(empresaId, fluxo, centros) {
   const informados = porOrigem('HORIZON_ORCAMENTO_INFORMADO');
   if (informados.length) {
     const { rows } = await pool.query(
-      `SELECT i.centro_id, i.sienge_id, to_char(i.mes, 'YYYY-MM') AS mes, i.valor, i.atualizado_em, u.nome AS usuario
+      `SELECT i.centro_id, i.sienge_id, i.tipo_parcela, to_char(i.mes, 'YYYY-MM') AS mes, i.valor, i.atualizado_em, u.nome AS usuario
          FROM dfc_orcamento_informado i LEFT JOIN usuarios u ON u.id = i.usuario_id
         WHERE i.empresa_id = $1 AND i.valor IS NOT NULL AND i.mes >= $2::date AND i.mes < $3::date`,
       [empresaId, de, ate]
     );
     rows.forEach((r) => {
-      const c = celulas.get(chave(r.centro_id, r.sienge_id, r.mes));
+      const c = celulas.get(chave(r.centro_id, r.sienge_id, r.mes, r.tipo_parcela || ''));
       if (!c || c.origem !== 'HORIZON_ORCAMENTO_INFORMADO') return;
       c.itens.push({
         fonte: 'Informado (aba Projeções)',

@@ -18,6 +18,9 @@ const { regrasParcela } = require('../dfc-mascaras/regrasParcela');
 // parcela (aba Máscaras — dfc-mascaras/regrasParcela.js) sai do plano de contas e recebe as origens das
 // máscaras, um valor por tipo de parcela (Projeção CEF no único tipo da máscara CEF; Aging a receber pelo
 // tipo de cada parcela). Cada valor é centro × conta × tipo × mês.
+// Valor editável no tipo de parcela (03/12/2026): o digitado na aba Orçamentos / Planilha Orçamentária / MCP
+// (dfc_orcamento_informado com tipo_parcela) SUBSTITUI o valor da integração naquele centro × conta × tipo × mês
+// e entra com a origem HORIZON - INFORMADO; 0 = zerado; limpar volta ao valor da integração.
 
 const ORIGEM_INFORMADO = 'HORIZON_ORCAMENTO_INFORMADO';
 // De onde veio o valor informado (dfc_orcamento_informado.via) -> como aparece no log da versão.
@@ -149,19 +152,21 @@ async function valoresAtuais(db, empresaId) {
     }
   };
 
-  // 1) Digitados na aba (HORIZON - INFORMADO). Linha com valor NULL = limpo (guarda quem limpou).
+  // 1) Digitados na aba (HORIZON - INFORMADO). Linha com valor NULL = limpo (guarda quem limpou). Os com tipo de
+  //    parcela substituem o valor da integração no fim (6).
   const { rows: informados } = await db.query(
-    `SELECT centro_id, sienge_id, to_char(mes, 'YYYY-MM') AS mes, valor, usuario_id, atualizado_em, via
+    `SELECT centro_id, sienge_id, tipo_parcela, to_char(mes, 'YYYY-MM') AS mes, valor, usuario_id, atualizado_em, via
        FROM dfc_orcamento_informado WHERE empresa_id = $1`,
     [empresaId]
   );
   const informadosLimpos = new Map();
   informados.forEach((r) => {
+    const tipo = r.tipo_parcela || '';
     if (r.valor === null) {
-      informadosLimpos.set(chaveDe(r.centro_id, r.sienge_id, r.mes), r);
+      informadosLimpos.set(chaveDe(r.centro_id, r.sienge_id, r.mes, tipo), r);
       return;
     }
-    if (!vale(r.centro_id, r.sienge_id, ORIGEM_INFORMADO)) return;
+    if (tipo || !vale(r.centro_id, r.sienge_id, ORIGEM_INFORMADO)) return;
     somar(r.centro_id, r.sienge_id, r.mes, Number(r.valor), {
       origem: ORIGEM_INFORMADO,
       fonte: 'MANUAL',
@@ -280,12 +285,43 @@ async function valoresAtuais(db, empresaId) {
     });
   });
 
+  // 5) Valor digitado num tipo de parcela (escolhido numa máscara da conta; só centros com "Projeta DFC"): substitui o
+  //    da integração. `integracao` = os valores dos tipos de parcela antes disso (a aba Orçamentos mostra o da
+  //    integração quando o digitado é apagado); `zerados` = valores tirados por um 0 digitado.
+  const integracao = [...valores.values()].filter((v) => v.tipo_parcela && v.sienge_id > 0).map((v) => ({ ...v }));
+  const zerados = new Map();
+  informados.forEach((r) => {
+    const tipo = r.tipo_parcela || '';
+    if (!tipo || r.valor === null || !plano.has(r.centro_id) || !regras.tipoEditavel(r.sienge_id, tipo)) return;
+    const chave = chaveDe(r.centro_id, r.sienge_id, r.mes, tipo);
+    const valor = arredondar(Number(r.valor));
+    if (!valor) {
+      valores.delete(chave);
+      zerados.set(chave, r);
+      return;
+    }
+    valores.set(chave, {
+      centro_id: r.centro_id,
+      sienge_id: r.sienge_id,
+      tipo_parcela: tipo,
+      mes: r.mes,
+      valor,
+      origem: ORIGEM_INFORMADO,
+      fonte: 'MANUAL',
+      fonte_descricao: `${FONTE_INFORMADO[r.via] || FONTE_INFORMADO.TELA} (substitui o valor da integração)`,
+      responsavel_id: r.usuario_id,
+      responsavel_em: r.atualizado_em,
+    });
+  });
+
   return {
     valores,
     contexto: {
       contaDoCentro,
       regras,
       informadosLimpos,
+      integracao,
+      zerados,
       execucoesCef,
       execucoesAging,
       bases,
@@ -315,6 +351,31 @@ function responsavelExclusao(anterior, contexto, salvoPor, agora) {
       fonte_descricao: 'Conta passou a ser detalhada por tipo de parcela (aba Máscaras)',
       responsavel_id: salvoPor,
       responsavel_em: agora,
+    };
+  }
+  // Tipo de parcela zerado à mão (0 digitado).
+  const zerado = tipo && contexto.zerados?.get(chaveDe(centroId, siengeId, mes, tipo));
+  if (zerado) {
+    return {
+      origem: ORIGEM_INFORMADO,
+      fonte: 'MANUAL',
+      fonte_descricao: `${FONTE_INFORMADO[zerado.via] || FONTE_INFORMADO.TELA}: valor zerado (substitui o da integração)`,
+      responsavel_id: zerado.usuario_id ?? salvoPor,
+      responsavel_em: zerado.atualizado_em ?? agora,
+    };
+  }
+  // Valor digitado num tipo de parcela que saiu: limpo na aba (sem valor da integração) ou o tipo saiu da máscara.
+  if (tipo && origem === ORIGEM_INFORMADO) {
+    if (!contexto.regras.tipoEditavel(siengeId, tipo)) {
+      return { origem, fonte: 'PLANO', fonte_descricao: 'Máscara por tipo de parcela alterada', responsavel_id: salvoPor, responsavel_em: agora };
+    }
+    const limpo = contexto.informadosLimpos.get(chaveDe(centroId, siengeId, mes, tipo));
+    return {
+      origem,
+      fonte: 'MANUAL',
+      fonte_descricao: LIMPO_INFORMADO[limpo?.via] || LIMPO_INFORMADO.TELA,
+      responsavel_id: limpo?.usuario_id ?? salvoPor,
+      responsavel_em: limpo?.atualizado_em ?? agora,
     };
   }
   // Valor de um tipo de parcela que saiu (tipo, origem ou conta mudou na máscara, ou a base mudou).
@@ -382,7 +443,23 @@ function diferencas(atual, cons, contexto, salvoPor = null, agora = new Date()) 
   atual.forEach((novo, chave) => {
     const anterior = cons.get(chave);
     if (!anterior) lista.push({ chave, tipo: 'INCLUSAO', anterior: null, novo, info: novo });
-    else if (centavos(anterior.valor) !== centavos(novo.valor)) lista.push({ chave, tipo: 'ALTERACAO', anterior, novo, info: novo });
+    else if (centavos(anterior.valor) !== centavos(novo.valor)) {
+      // Tipo de parcela: o digitado foi limpo e volta o valor da integração — a mudança é de quem limpou.
+      const limpo =
+        anterior.tipo_parcela && anterior.origem === ORIGEM_INFORMADO && novo.origem !== ORIGEM_INFORMADO
+          ? contexto.informadosLimpos.get(chave)
+          : null;
+      const info = limpo
+        ? {
+            origem: ORIGEM_INFORMADO,
+            fonte: 'MANUAL',
+            fonte_descricao: `${LIMPO_INFORMADO[limpo.via] || LIMPO_INFORMADO.TELA}: volta o valor da integração (${novo.fonte_descricao})`,
+            responsavel_id: limpo.usuario_id,
+            responsavel_em: limpo.atualizado_em,
+          }
+        : novo;
+      lista.push({ chave, tipo: 'ALTERACAO', anterior, novo, info });
+    }
   });
   cons.forEach((anterior, chave) => {
     if (!atual.has(chave)) {
@@ -507,6 +584,8 @@ async function rascunho(empresaId, { periodos = 'todos' } = {}) {
     periodos,
     a_partir_de: travadoAntes,
     valores: [...atual.values()].map(semChave),
+    // Tipos de parcela: o valor da integração (antes do digitado) — a aba Orçamentos mostra ele quando não há digitado.
+    valores_integracao: contexto.integracao.map(semChave),
     valores_versao: [...cons.values()].map(semChave),
     pendencias: contar(diferencas(atual, cons, contexto)),
     avisos,
