@@ -1,4 +1,5 @@
 import http from './http';
+import { exportarArquivo } from './exportacoes.api';
 
 // `plano`: { centroId } = o plano próprio do centro, { grupoId } = um plano agrupador (vários centros),
 // {} ou null = o Global.
@@ -55,15 +56,9 @@ export function excluirVersaoPlanoDfc(empresaId, centroId) {
 }
 
 // Exportar Excel: o .xlsx espelho da tabela do plano aberto (sem `centroId` = Global). Devolve
-// { blob, nome } (nome do arquivo vindo do Content-Disposition).
+// { blob, nome }. Gerado na fila das exportações (processo separado, prioridade baixa — exportacoes.api.js).
 export function exportarPlanoDfcExcel(empresaId, plano = null) {
-  return http
-    .get(`/dfc-plano-contas/${empresaId}/excel`, { params: paramsPlano(plano), responseType: 'blob' })
-    .then((res) => {
-      const cabecalho = res.headers['content-disposition'] || '';
-      const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cabecalho);
-      return { blob: res.data, nome: utf8 ? decodeURIComponent(utf8[1]) : 'Plano de Contas DFC.xlsx' };
-    });
+  return exportarArquivo(() => http.get(`/dfc-plano-contas/${empresaId}/excel`, { params: paramsPlano(plano) }), 'Plano de Contas DFC.xlsx');
 }
 
 // Global + versão de cada centro, pro Orçamento: { global: [...], centros: { [centroId]: [...] } }.

@@ -209,21 +209,33 @@ async function dadosDaVersao(empresaId, gatilho, contexto) {
 // O Excel de auditoria da DRE da versão (a mesma exportação da tela), do ano do realizado: jan a dez.
 async function excelDaDre(empresaId, numero, corte, usuarioId) {
   const versoes = require('../dre-versoes/dreVersoes.service');
-  const excel = require('../dre-exportacao/exportacao.isolada'); // worker: não trava o sistema
+  const fila = require('../exportacoes/fila'); // processo separado, prioridade baixa: não trava o sistema
   const ctx = await versoes.resolver(empresaId, Number(numero));
   const ano = corte.slice(0, 4);
   return pool.comContexto(ctx, () =>
-    excel.gerar(empresaId, { de: `${ano}-01-01`, ate: `${ano}-12-31`, centros: [], projecao: { fonte: 'atual' } }, usuarioId)
+    fila.executar(
+      {
+        modulo: require.resolve('../dre-exportacao/exportacao.excel'),
+        funcao: 'gerar',
+        args: [empresaId, { de: `${ano}-01-01`, ate: `${ano}-12-31`, centros: [], projecao: { fonte: 'atual' } }, usuarioId],
+      },
+      { rotulo: `Workflow: Excel da DRE versão ${numero}` }
+    )
   );
 }
 
-// O Excel do DFC da versão (a mesma exportação da aba DFC, todos os centros), do ano do realizado: jan a dez — num
-// worker (dfc-exportacao/exportacao.isolada.js), pra não travar o sistema.
+// O Excel do DFC da versão (a mesma exportação da aba DFC, todos os centros), do ano do realizado: jan a dez — na fila
+// das exportações (exportacoes/fila.js: processo separado, prioridade baixa), pra não travar o sistema.
 async function excelDoDfc(empresaId, numero, corte, usuarioId) {
   const dfcVersoes = require('../dfc-versoes/contexto');
-  const excel = require('../dfc-exportacao/exportacao.isolada');
+  const fila = require('../exportacoes/fila');
   const ano = corte.slice(0, 4);
-  return dfcVersoes.comVersao(empresaId, Number(numero), () => excel.gerar(empresaId, { inicio: `${ano}-01`, fim: `${ano}-12`, centros: [] }, usuarioId));
+  return dfcVersoes.comVersao(empresaId, Number(numero), () =>
+    fila.executar(
+      { modulo: require.resolve('../dfc-exportacao/exportacao.excel'), funcao: 'gerar', args: [empresaId, { inicio: `${ano}-01`, fim: `${ano}-12`, centros: [] }, usuarioId] },
+      { rotulo: `Workflow: Excel da DFC versão ${numero}` }
+    )
+  );
 }
 
 async function executar(w, indice, gatilho, contexto) {

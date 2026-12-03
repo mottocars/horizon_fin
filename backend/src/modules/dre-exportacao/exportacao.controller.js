@@ -1,6 +1,7 @@
 const { z } = require('zod');
-// Fora da thread do sistema (worker), uma por vez — um período longo não trava mais o sistema pra todos.
-const excel = require('./exportacao.isolada');
+// Na fila das exportações (processo separado, prioridade baixa, uma por vez, sem tempo máximo) — um período longo
+// não trava o sistema pra todos.
+const { iniciarExportacao } = require('../exportacoes/exportacoes.routes');
 const { ehAdministradorDaTela } = require('../../middlewares/acesso.middleware');
 const T = require('../../config/telas');
 
@@ -30,31 +31,26 @@ function erro(status, message) {
 }
 
 // GET /:empresaId/excel?de=AAAA-MM-DD&ate=AAAA-MM-DD&centros=1,2 — o .xlsx de auditoria da DRE do que
-// está filtrado na aba DRE (sem centros = todos com "Realiza DRE").
+// está filtrado na aba DRE (sem centros = todos com "Realiza DRE"). Responde 202 { exportacao: id }; a tela
+// acompanha em /api/exportacoes/:id (quem para de acompanhar tem a geração cancelada).
 async function excelDre(req, res, next) {
-  // Fechou a aba / desistiu do download: a geração é cancelada (sai da fila ou o worker é encerrado).
-  const cancelar = new AbortController();
-  res.on('close', () => {
-    if (!res.writableFinished) cancelar.abort();
-  });
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
     const f = filtroSchema.parse(req.query);
     const centros = f.centros ? f.centros.split(',').map(Number) : [];
     // Rascunho da projeção só pra quem tem a tela DRE Construtoras (o dashboard só vê versão salva).
     const fonte = f.projecao === 'atual' && ehAdministradorDaTela(req.user, T.DRE) ? 'atual' : 'versao';
-    const { buffer, nome } = await excel.gerar(
-      empresaId,
-      { de: f.de, ate: f.ate, centros, projecao: { fonte, numero: fonte === 'versao' ? f.versao ?? null : null } },
-      req.user.id,
-      { sinal: cancelar.signal }
+    iniciarExportacao(
+      req,
+      res,
+      {
+        modulo: require.resolve('./exportacao.excel'),
+        funcao: 'gerar',
+        args: [empresaId, { de: f.de, ate: f.ate, centros, projecao: { fonte, numero: fonte === 'versao' ? f.versao ?? null : null } }, req.user.id],
+      },
+      { rotulo: `Excel de auditoria da DRE (empresa ${empresaId}, ${f.de} a ${f.ate})` }
     );
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="dre-auditoria.xlsx"; filename*=UTF-8''${encodeURIComponent(nome)}`);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.end(buffer);
   } catch (err) {
-    if (cancelar.signal.aborted) return undefined; // ninguém mais esperando a resposta
     if (err.issues) return next(erro(400, err.issues[0].message));
     return next(err);
   }

@@ -1,6 +1,5 @@
 const { z } = require('zod');
 const service = require('./dfcPlanoContas.service');
-const excel = require('./dfcPlanoContas.excel');
 const pool = require('../../config/db');
 const { carimbar, mudancas, sn, rotulo, rotuloConta, rotuloCentro, nomeMascara } = require('../dfc-versoes/carimbo');
 
@@ -318,15 +317,17 @@ async function resumo(req, res, next) {
   }
 }
 
-// GET /:empresaId/excel?centro=&grupo= — o .xlsx espelho da tabela do plano aberto (sem os dois = Global).
+// GET /:empresaId/excel?centro=&grupo= — o .xlsx espelho da tabela do plano aberto (sem os dois = Global). Na fila
+// das exportações (processo separado, prioridade baixa): responde 202 { exportacao: id }.
 async function exportarExcel(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
-    const { buffer, nome } = await excel.gerar(empresaId, planoDe(req.query), req.user.id);
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="plano-de-contas-dfc.xlsx"; filename*=UTF-8''${encodeURIComponent(nome)}`);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.end(buffer);
+    require('../exportacoes/exportacoes.routes').iniciarExportacao(
+      req,
+      res,
+      { modulo: require.resolve('./dfcPlanoContas.excel'), funcao: 'gerar', args: [empresaId, planoDe(req.query), req.user.id] },
+      { rotulo: `Excel do Plano de Contas DFC (empresa ${empresaId})` }
+    );
   } catch (err) {
     tratar(err, next);
   }

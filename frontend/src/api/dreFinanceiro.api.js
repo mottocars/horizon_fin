@@ -1,4 +1,5 @@
 import http from './http';
+import { exportarArquivo } from './exportacoes.api';
 
 // Aba Financeiro da DRE.
 
@@ -48,10 +49,7 @@ export function listarFiltrosExercicioDre(empresaId, ano) {
 
 // Exportar Excel: todos os exercícios de uma vez, empilhados numa aba, com os lançamentos da listagem de cada um
 // (backend dre-financeiro/financeiro.excel.js).
+// Na fila das exportações (processo separado, prioridade baixa — exportacoes.api.js).
 export function exportarFinanceiroDreExcel(empresaId) {
-  return http.get(`/dre-financeiro/${empresaId}/excel`, { responseType: 'blob' }).then((res) => {
-    const cabecalho = res.headers['content-disposition'] || '';
-    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cabecalho);
-    return { blob: res.data, nome: utf8 ? decodeURIComponent(utf8[1]) : 'Financeiro DRE.xlsx' };
-  });
+  return exportarArquivo(() => http.get(`/dre-financeiro/${empresaId}/excel`), 'Financeiro DRE.xlsx');
 }

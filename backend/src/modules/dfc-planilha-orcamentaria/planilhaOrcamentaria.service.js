@@ -42,7 +42,8 @@ const siglaDaCelula = (v) => {
   return t.split(' · ')[0].trim();
 };
 const LINHA_CAB = 6;
-const MAX_LINHAS = 50000;
+// Linhas de dados por aba: o Excel aceita 1.048.576 por aba; o que passar continua em "Orçamento 2", "Orçamento 3"…
+const LINHAS_POR_ABA = 1000000;
 const MESES_MINIMO = 24;
 const MESES_MAXIMO = 60;
 const MESES_CAB = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -130,45 +131,52 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     const ultimoInformado = ultimoMes?.mes && ultimoMes.mes > minimo ? ultimoMes.mes : minimo;
     fim = ultimoInformado > maximo ? maximo : ultimoInformado;
   }
-  const meses = mesesEntre(inicio, fim);
-  // A importação lê no máximo MAX_LINHAS linhas: período que passaria disso é recusado aqui (senão o resto se perderia).
-  const total = lista.length * meses.length;
-  if (total > MAX_LINHAS) {
-    const cabe = Math.max(1, Math.floor(MAX_LINHAS / lista.length));
-    throw erro(
-      400,
-      `Período longo demais para a planilha: ${total.toLocaleString('pt-BR')} linhas (${lista.length} combinações × ${meses.length} meses); o máximo é ${MAX_LINHAS.toLocaleString('pt-BR')}. Diminua a Data início / Data fim para até ${cabe} meses e baixe de novo.`
-    );
-  }
+  const meses = mesesEntre(inicio, fim, Infinity);
+  // Sem limite de linhas (03/12/2026): o que não cabe numa aba do Excel continua em "Orçamento 2", "Orçamento 3"…
+  // (a importação lê todas). Roda na fila das exportações (exportacoes/fila.js: processo separado, prioridade baixa).
+  const abas = Math.max(1, Math.ceil((lista.length * meses.length) / LINHAS_POR_ABA));
   const valor = new Map(valores.map((v) => [`${v.centro_id}|${v.sienge_id}|${v.tipo_parcela || ''}|${v.mes}`, Number(v.valor)]));
   const empresa = emp[0]?.nome || `Empresa ${empresaId}`;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Horizon Finanças';
-  const sh = wb.addWorksheet(ABA, { views: [{ state: 'frozen', xSplit: 2, ySplit: LINHA_CAB, showGridLines: false }] });
-  COLUNAS.forEach(([, w], i) => (sh.getColumn(i + 1).width = w));
-  cabecalho(wb, sh, {
-    titulo: 'Planilha Orçamentária — DFC Construtoras',
-    subtitulo:
-      'Altere só a coluna Valor (saída NEGATIVA, entrada positiva; vazio limpa o mês). Importe em Orçamentos › Nova versão › Planilha Orçamentária.',
-    filtros: [
-      ['Empresa', empresa],
-      ['Meses', `${rotuloMes(inicio)} a ${rotuloMes(fim)}`],
-      ['Valores', versao ? `versão ${versao.numero} do Orçamento, salva em ${dataHora(versao.criado_em)}${versao.usuario ? ` por ${versao.usuario}` : ''}` : 'nenhuma versão salva'],
-      ['Origem', 'HORIZON - INFORMADO'],
-    ],
-    gerado: `Gerado por ${usu[0]?.nome || 'usuário'} em ${dataHora(new Date())}`,
-    ultimaColuna: COLUNAS.length,
-  });
-  cabecalhoTabela(sh, LINHA_CAB, COLUNAS.map(([r]) => r));
+  const novaAba = (n) => {
+    const aba = wb.addWorksheet(n === 1 ? ABA : `${ABA} ${n}`, { views: [{ state: 'frozen', xSplit: 2, ySplit: LINHA_CAB, showGridLines: false }] });
+    COLUNAS.forEach(([, w], i) => (aba.getColumn(i + 1).width = w));
+    cabecalho(wb, aba, {
+      titulo: abas > 1 ? `Planilha Orçamentária — DFC Construtoras (parte ${n} de ${abas})` : 'Planilha Orçamentária — DFC Construtoras',
+      subtitulo:
+        'Altere só a coluna Valor (saída NEGATIVA, entrada positiva; vazio limpa o mês). Importe em Orçamentos › Nova versão › Planilha Orçamentária.',
+      filtros: [
+        ['Empresa', empresa],
+        ['Meses', `${rotuloMes(inicio)} a ${rotuloMes(fim)}`],
+        ['Valores', versao ? `versão ${versao.numero} do Orçamento, salva em ${dataHora(versao.criado_em)}${versao.usuario ? ` por ${versao.usuario}` : ''}` : 'nenhuma versão salva'],
+        ['Origem', 'HORIZON - INFORMADO'],
+      ],
+      gerado: `Gerado por ${usu[0]?.nome || 'usuário'} em ${dataHora(new Date())}`,
+      ultimaColuna: COLUNAS.length,
+    });
+    cabecalhoTabela(aba, LINHA_CAB, COLUNAS.map(([r]) => r));
+    return aba;
+  };
 
+  let parte = 1;
+  let sh = novaAba(parte);
   let linha = LINHA_CAB + 1;
-  lista.forEach((c) => {
+  let linhasTotal = 0;
+  const prontas = []; // [aba, última linha] — filtro e trava postos no fim
+  for (const c of lista) {
     const conta = cls.conta(c.sienge_id);
     const tipo = c.tipo_parcela || '';
     const m = cls.classificar(c.centro_id, c.sienge_id, tipo);
     const rotuloTipo = tipo ? (c.tipo_nome ? `${tipo} · ${c.tipo_nome}` : tipo) : '';
-    meses.forEach((mes) => {
+    for (const mes of meses) {
+      if (linha > LINHA_CAB + LINHAS_POR_ABA) {
+        prontas.push([sh, linha - 1]);
+        parte += 1;
+        sh = novaAba(parte);
+        linha = LINHA_CAB + 1;
+      }
       const r = sh.getRow(linha);
       const k = `${c.centro_id}|${c.sienge_id}|${tipo}|${mes}`;
       const v = tipo ? efetivos.get(k)?.valor : valor.get(k);
@@ -203,20 +211,24 @@ async function layout(empresaId, usuarioId, periodo = {}) {
       };
       if (linha % 2 === 0) for (let k = 1; k < COL.valor; k += 1) r.getCell(k).fill = preencher(CORES.SLATE);
       linha += 1;
+      linhasTotal += 1;
+    }
+  }
+  prontas.push([sh, linha - 1]);
+  for (const [aba, ultima] of prontas) {
+    aba.autoFilter = { from: { row: LINHA_CAB, column: 1 }, to: { row: Math.max(LINHA_CAB, ultima), column: COLUNAS.length } };
+    // Travada: só a coluna Valor (desbloqueada acima) pode ser alterada; filtro e largura de coluna liberados.
+    await aba.protect(SENHA_PROTECAO, {
+      selectLockedCells: true,
+      selectUnlockedCells: true,
+      autoFilter: true,
+      sort: false,
+      formatColumns: true,
+      formatRows: false,
+      insertRows: false,
+      deleteRows: false,
     });
-  });
-  sh.autoFilter = { from: { row: LINHA_CAB, column: 1 }, to: { row: linha - 1, column: COLUNAS.length } };
-  // Travada: só a coluna Valor (desbloqueada acima) pode ser alterada; filtro e largura de coluna liberados.
-  await sh.protect(SENHA_PROTECAO, {
-    selectLockedCells: true,
-    selectUnlockedCells: true,
-    autoFilter: true,
-    sort: false,
-    formatColumns: true,
-    formatRows: false,
-    insertRows: false,
-    deleteRows: false,
-  });
+  }
 
   // Instruções.
   const ins = wb.addWorksheet('Instruções', { views: [{ showGridLines: false }] });
@@ -229,6 +241,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     ['3. Para limpar o valor de um mês, apague a célula (deixe vazia).'],
     ['4. Use o filtro do cabeçalho para achar centro, natureza, tipo de parcela ou mês. Não inclua nem apague linhas.'],
     ['   Meses: os da Data início / Data fim da aba Orçamentos, em todos os centros. Para outro período, mude as datas na tela e baixe o layout de novo.'],
+    ['   Planilha com mais de 1 milhão de linhas continua nas abas "Orçamento 2", "Orçamento 3"… — a importação lê todas.'],
     ['5. No Horizon Fin: DFC Construtoras › Projeções › Nova versão › Planilha Orçamentária › Importar.'],
     ['   O sistema mostra uma prévia (o que muda e eventuais erros) antes de gravar.'],
     ['6. Os valores importados entram como HORIZON - INFORMADO e só valem no Orçamento depois de "Salvar versão".'],
@@ -255,7 +268,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
 
   const buffer = await corrigirArquivo(await wb.xlsx.writeBuffer());
   const nomeArquivo = `Planilha Orçamentária - ${empresa} - ${rotuloMes(inicio).replace('/', '-')} a ${rotuloMes(fim).replace('/', '-')}.xlsx`;
-  return { buffer, nome: nomeArquivo, linhas: linha - LINHA_CAB - 1 };
+  return { buffer, nome: nomeArquivo, linhas: linhasTotal };
 }
 
 // ─── Importação ─────────────────────────────────────────────────────────────────────────────────
@@ -291,82 +304,93 @@ const inteiro = (v) => {
 async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = false } = {}) {
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(buffer);
+    // Vindo da fila das exportações (outro processo), o arquivo chega como Uint8Array.
+    await wb.xlsx.load(Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength));
   } catch {
     throw erro(400, 'Não foi possível ler o arquivo. Envie o .xlsx baixado em "Layout do orçamento".');
   }
-  const sh = wb.getWorksheet(ABA);
-  if (!sh) throw erro(400, `A planilha precisa ter a aba "${ABA}" do layout do orçamento. Baixe o layout de novo e preencha nele.`);
+  // "Orçamento" e, na planilha que passou de 1 milhão de linhas, "Orçamento 2", "Orçamento 3"… — todas são lidas.
+  const abas = wb.worksheets.filter((w) => w.name === ABA || new RegExp(`^${ABA} \\d+$`).test(w.name));
+  if (!abas.length) throw erro(400, `A planilha precisa ter a aba "${ABA}" do layout do orçamento. Baixe o layout de novo e preencha nele.`);
   const meta = wb.getWorksheet(ABA_META);
   const empresaArquivo = meta ? inteiro(meta.getCell('B1').value) : null;
   if (empresaArquivo && empresaArquivo !== Number(empresaId)) {
     throw erro(400, 'Esta planilha foi gerada para outra empresa. Baixe o layout da empresa selecionada.');
   }
   // Cabeçalho: acha as colunas-chave pelo nome (o layout de antes não tem "Tipo parcela").
-  const cabecalhos = new Map();
-  sh.getRow(LINHA_CAB).eachCell((cell, k) => {
-    const nome = String(cell.value || '').trim();
-    if (nome && !cabecalhos.has(nome)) cabecalhos.set(nome, k);
-  });
-  const col = {
-    centro: cabecalhos.get('ID Centro'),
-    natureza: cabecalhos.get('ID Natureza'),
-    tipo: cabecalhos.get('Tipo parcela'),
-    mes: cabecalhos.get('Mês'),
-    valor: [...cabecalhos].find(([nome]) => nome.startsWith('Valor'))?.[1],
+  const colunasDa = (sh) => {
+    const cabecalhos = new Map();
+    sh.getRow(LINHA_CAB).eachCell((cell, k) => {
+      const nome = String(cell.value || '').trim();
+      if (nome && !cabecalhos.has(nome)) cabecalhos.set(nome, k);
+    });
+    const col = {
+      centro: cabecalhos.get('ID Centro'),
+      natureza: cabecalhos.get('ID Natureza'),
+      tipo: cabecalhos.get('Tipo parcela'),
+      mes: cabecalhos.get('Mês'),
+      valor: [...cabecalhos].find(([nome]) => nome.startsWith('Valor'))?.[1],
+    };
+    if (!col.centro || !col.natureza || !col.mes || !col.valor) {
+      throw erro(
+        400,
+        `O cabeçalho da aba "${sh.name}" não é o do layout do orçamento (colunas ID Centro, ID Natureza, Mês e Valor). Baixe o layout de novo.`
+      );
+    }
+    return col;
   };
-  if (!col.centro || !col.natureza || !col.mes || !col.valor) {
-    throw erro(400, 'O cabeçalho da planilha não é o do layout do orçamento (colunas ID Centro, ID Natureza, Mês e Valor). Baixe o layout de novo.');
-  }
+  const planilhas = abas.map((sh) => ({ sh, col: colunasDa(sh) }));
 
   const permitidas = new Set((await combinacoes(empresaId)).map((c) => `${c.centro_id}|${c.sienge_id}|${c.tipo_parcela || ''}`));
   const erros = [];
   const itens = [];
   const vistos = new Map();
-  const ultima = Math.min(sh.rowCount, LINHA_CAB + MAX_LINHAS);
-  for (let n = LINHA_CAB + 1; n <= ultima; n += 1) {
-    const r = sh.getRow(n);
-    const c = r.getCell(col.centro).value;
-    const nat = r.getCell(col.natureza).value;
-    const tipo = col.tipo ? siglaDaCelula(r.getCell(col.tipo).value) : '';
-    const mesV = r.getCell(col.mes).value;
-    const valV = r.getCell(col.valor).value;
-    if ([c, nat, mesV, valV].every((x) => x === null || x === undefined || x === '')) continue;
-    const centroId = inteiro(c);
-    const siengeId = inteiro(nat);
-    const mes = mesDaCelula(mesV);
-    const valor = valorDaCelula(valV);
-    const falha = (msg) => erros.length < 200 && erros.push({ linha: n, erro: msg });
-    if (!centroId || !siengeId) {
-      falha('ID Centro ou ID Natureza vazio ou inválido.');
-      continue;
+  // Sem limite de linhas: lê todas as linhas de todas as abas (roda na fila das exportações — processo separado).
+  for (const { sh, col } of planilhas) {
+    const onde = (n) => (sh.name === ABA ? n : `${n} (aba ${sh.name})`);
+    for (let n = LINHA_CAB + 1; n <= sh.rowCount; n += 1) {
+      const r = sh.getRow(n);
+      const c = r.getCell(col.centro).value;
+      const nat = r.getCell(col.natureza).value;
+      const tipo = col.tipo ? siglaDaCelula(r.getCell(col.tipo).value) : '';
+      const mesV = r.getCell(col.mes).value;
+      const valV = r.getCell(col.valor).value;
+      if ([c, nat, mesV, valV].every((x) => x === null || x === undefined || x === '')) continue;
+      const centroId = inteiro(c);
+      const siengeId = inteiro(nat);
+      const mes = mesDaCelula(mesV);
+      const valor = valorDaCelula(valV);
+      const falha = (msg) => erros.length < 200 && erros.push({ linha: onde(n), erro: msg });
+      if (!centroId || !siengeId) {
+        falha('ID Centro ou ID Natureza vazio ou inválido.');
+        continue;
+      }
+      if (!mes) {
+        falha('Mês inválido (use o mês do layout).');
+        continue;
+      }
+      if (valor === undefined) {
+        falha(`Valor "${typeof valV === 'object' ? JSON.stringify(valV) : valV}" não é um número.`);
+        continue;
+      }
+      if (!permitidas.has(`${centroId}|${siengeId}|${tipo}`)) {
+        falha(
+          tipo
+            ? `Centro ${centroId} × natureza ${siengeId} × tipo de parcela ${tipo} não está escolhido numa máscara da conta (aba Máscaras › Tipo parcelas) ou o centro não tem Projeta DFC.`
+            : `Centro ${centroId} × natureza ${siengeId} não é HORIZON - INFORMADO (ou o centro não tem Projeta DFC).`
+        );
+        continue;
+      }
+      const chave = `${centroId}|${siengeId}|${tipo}|${mes}`;
+      if (vistos.has(chave)) {
+        falha(`Repetida (mesmo centro, natureza, tipo de parcela e mês da linha ${vistos.get(chave)}).`);
+        continue;
+      }
+      vistos.set(chave, onde(n));
+      // No tipo de parcela, 0 zera (fica gravado); na conta do plano, 0 limpa.
+      itens.push({ centro_id: centroId, sienge_id: siengeId, tipo_parcela: tipo, mes, valor: valor === 0 && !tipo ? null : valor });
     }
-    if (!mes) {
-      falha('Mês inválido (use o mês do layout).');
-      continue;
-    }
-    if (valor === undefined) {
-      falha(`Valor "${typeof valV === 'object' ? JSON.stringify(valV) : valV}" não é um número.`);
-      continue;
-    }
-    if (!permitidas.has(`${centroId}|${siengeId}|${tipo}`)) {
-      falha(
-        tipo
-          ? `Centro ${centroId} × natureza ${siengeId} × tipo de parcela ${tipo} não está escolhido numa máscara da conta (aba Máscaras › Tipo parcelas) ou o centro não tem Projeta DFC.`
-          : `Centro ${centroId} × natureza ${siengeId} não é HORIZON - INFORMADO (ou o centro não tem Projeta DFC).`
-      );
-      continue;
-    }
-    const chave = `${centroId}|${siengeId}|${tipo}|${mes}`;
-    if (vistos.has(chave)) {
-      falha(`Repetida (mesmo centro, natureza, tipo de parcela e mês da linha ${vistos.get(chave)}).`);
-      continue;
-    }
-    vistos.set(chave, n);
-    // No tipo de parcela, 0 zera (fica gravado); na conta do plano, 0 limpa.
-    itens.push({ centro_id: centroId, sienge_id: siengeId, tipo_parcela: tipo, mes, valor: valor === 0 && !tipo ? null : valor });
   }
-  if (sh.rowCount > LINHA_CAB + MAX_LINHAS) erros.push({ linha: null, erro: `Mais de ${MAX_LINHAS} linhas: só as primeiras foram lidas.` });
   if (!itens.length && !erros.length) throw erro(400, 'A planilha não tem linhas de orçamento.');
 
   // Diferença para o que está digitado hoje (HORIZON - INFORMADO, ainda não salvo ou já salvo).

@@ -67,6 +67,7 @@ const novidadesRoutes = require('./modules/novidades/novidades.routes');
 const dfcSaldosRoutes = require('./modules/dfc-saldos/dfcSaldos.routes');
 const dfcDetalhamentoRoutes = require('./modules/dfc-detalhamento/detalhamento.routes');
 const dfcExportacaoRoutes = require('./modules/dfc-exportacao/exportacao.routes');
+const exportacoesRoutes = require('./modules/exportacoes/exportacoes.routes');
 const dfcVersoesRoutes = require('./modules/dfc-versoes/dfcVersoes.routes');
 const etapasCentroCustoRoutes = require('./modules/etapas-centro-custo/etapasCentroCusto.routes');
 const cronogramaCentrosRoutes = require('./modules/cronograma-centros/cronogramaCentros.routes');
@@ -267,6 +268,9 @@ app.use('/api/dfc-divida-pj', exigirTela([T.DFC]), dfcDividaPjRoutes);
 app.use('/api/dfc-saldos', exigirTela([T.DFC], LEITURA_DASHBOARD), dfcSaldosRoutes);
 app.use('/api/dfc-detalhamento', exigirTela([T.DFC], LEITURA_DASHBOARD), dfcDetalhamentoRoutes);
 app.use('/api/dfc-exportacao', exigirTela([T.DFC], LEITURA_DASHBOARD), dfcExportacaoRoutes);
+// Acompanhamento das exportações pesadas (fila em processo separado, prioridade baixa): situação, arquivo, cancelar.
+// Cada trabalho só é visto por quem pediu; a permissão da tela é conferida na rota que o inicia.
+app.use('/api/exportacoes', exigirTela([QUALQUER_TELA]), exportacoesRoutes);
 // Versões da DFC (aba Versões): leitura também pro cabeçalho do dashboard Fluxo de Caixa (versão publicada).
 app.use('/api/dfc-versoes', exigirTela([T.DFC], LEITURA_DASHBOARD), dfcVersoesRoutes);
 // Máscara Etapas do Centro de Custo (editor de Cadastros > Máscaras).

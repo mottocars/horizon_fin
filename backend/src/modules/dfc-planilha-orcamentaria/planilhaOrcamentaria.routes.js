@@ -8,7 +8,8 @@ const controller = require('./planilhaOrcamentaria.controller');
 // Planilha Orçamentária do DFC Construtoras (aba Orçamentos): layout para baixar e importação (Nova versão).
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  // A planilha não tem mais limite de linhas (1 milhão de linhas ≈ 40 MB); o teto aqui só barra arquivo absurdo.
+  limits: { fileSize: 300 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (!/\.xlsx$/i.test(file.originalname || '')) {
       const err = new Error('Envie o arquivo .xlsx da Planilha Orçamentária.');

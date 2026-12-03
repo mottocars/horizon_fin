@@ -374,7 +374,7 @@ async function planosContas(empresaId, fluxo, centros, bases) {
 }
 
 async function dados(empresaId, { inicio, fim, centros = [], versao = null }) {
-  const [fluxo, infoCentros] = await Promise.all([fluxoService.montar(empresaId, { inicio, fim, centros, versao }), centrosInfo(empresaId)]);
+  const [fluxo, infoCentros] = await Promise.all([fluxoService.montar(empresaId, { inicio, fim, centros, versao, semTeto: true }), centrosInfo(empresaId)]);
   fluxo.somarMeses = fluxoService.somarMeses;
   // Abertura de cada mês do realizado e do primeiro mês projetado (de onde o saldo projetado parte).
   const mesesSaldos = fluxo.meses.filter((m) => m <= fluxoService.somarMeses(fluxo.realizadoAte, 1));

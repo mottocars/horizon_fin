@@ -92,24 +92,17 @@ async function filtros(req, res, next) {
 }
 
 // GET /:empresaId/excel — Exportar Excel da aba Financeiro: todos os exercícios empilhados numa aba (financeiro.excel.js),
-// montado no worker da exportação da DRE (fila, teto de memória, cancelado se o usuário desistir).
+// na fila das exportações (processo separado, prioridade baixa). Responde 202 { exportacao: id }.
 async function excel(req, res, next) {
-  const cancelar = new AbortController();
-  res.on('close', () => {
-    if (!res.writableFinished) cancelar.abort();
-  });
   try {
-    const { buffer, nome } = await require('../dre-exportacao/exportacao.isolada').gerarFinanceiro(
-      empresaIdSchema.parse(req.params.empresaId),
-      req.user.id,
-      { sinal: cancelar.signal }
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    require('../exportacoes/exportacoes.routes').iniciarExportacao(
+      req,
+      res,
+      { modulo: require.resolve('./financeiro.excel'), funcao: 'gerar', args: [empresaId, req.user.id] },
+      { rotulo: `Excel do Financeiro da DRE (empresa ${empresaId})` }
     );
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="financeiro-dre.xlsx"; filename*=UTF-8''${encodeURIComponent(nome)}`);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.end(buffer);
   } catch (err) {
-    if (cancelar.signal.aborted) return undefined;
     return tratar(err, next);
   }
 }

@@ -34,9 +34,11 @@ function somarMeses(anoMes, k) {
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
 }
 
-function mesesEntre(de, ate) {
+// `teto`: no máximo quantos meses (a tabela da tela fica em 20 anos); as exportações (fila das exportações, processo
+// separado) passam Infinity — sem limite de período.
+function mesesEntre(de, ate, teto = 240) {
   const meses = [];
-  for (let m = de; m <= ate && meses.length < 240; m = somarMeses(m, 1)) meses.push(m);
+  for (let m = de; m <= ate && meses.length < teto; m = somarMeses(m, 1)) meses.push(m);
   return meses;
 }
 
@@ -126,9 +128,11 @@ async function classificador(empresaId) {
 // Versões da DFC (pedido do usuário, 25/11/2026): o realizado vai só até `realizadoAte` (o fim do mês anterior ao
 // atual, ou o corte da versão lida — dfc-saldos::realizado); do mês seguinte em diante, só o Projetado, com o saldo
 // partindo do saldo real de abertura desse mês. `mesAtual` continua sendo o mês de hoje (destaque das telas).
-async function montar(empresaId, { inicio, fim, centros = [], versao = null }) {
+// `semTeto`: sem o teto de 20 anos da tela (exportação do Excel, que roda na fila das exportações).
+async function montar(empresaId, { inicio, fim, centros = [], versao = null, semTeto = false }) {
+  const teto = semTeto ? Infinity : 240;
   const mesAtual = mesDeHoje();
-  const meses = mesesEntre(inicio, fim);
+  const meses = mesesEntre(inicio, fim, teto);
   const ultimo = meses[meses.length - 1];
   const deRealizado = inicio < mesAtual ? inicio : mesAtual;
   const [cls, orcamento, realizado] = await Promise.all([
@@ -140,7 +144,7 @@ async function montar(empresaId, { inicio, fim, centros = [], versao = null }) {
   const primeiroProjetado = somarMeses(realizadoAte, 1);
   const colunas = meses.flatMap((m) => (m <= realizadoAte ? [{ mes: m, tipo: R }, { mes: m, tipo: P }] : [{ mes: m, tipo: P }]));
   const filtro = centros.length ? new Set(centros.map(Number)) : null;
-  const mesesP = new Set([...meses, ...(ultimo && primeiroProjetado <= ultimo ? mesesEntre(primeiroProjetado, ultimo) : [])]);
+  const mesesP = new Set([...meses, ...(ultimo && primeiroProjetado <= ultimo ? mesesEntre(primeiroProjetado, ultimo, teto) : [])]);
   const mesesR = new Set(meses.filter((m) => m <= realizadoAte));
 
   // n1 -> lado -> n2 -> folha (conta ou tipo de parcela) -> 'mes|tipo' -> valor
@@ -224,7 +228,7 @@ async function montar(empresaId, { inicio, fim, centros = [], versao = null }) {
   const inicioSaldo = horizon && mesAtual > primeiroProjetado ? mesAtual : primeiroProjetado;
   if (ultimo && inicioSaldo <= ultimo) {
     let saldo = horizon ? realizado.saldo_horizon?.valor ?? 0 : saldoReal[primeiroProjetado] ?? 0;
-    mesesEntre(inicioSaldo, ultimo).forEach((m) => {
+    mesesEntre(inicioSaldo, ultimo, teto).forEach((m) => {
       saldoInicial[`${m}|${P}`] = r2(saldo);
       saldo = r2(saldo + (resultado[`${m}|${P}`] || 0));
       saldoFinal[`${m}|${P}`] = saldo;

@@ -7,8 +7,8 @@ const service = require('./financeiro.service');
 // cards) de uma vez, "igual como se eu exportasse um a um" — os lançamentos da listagem de cada exercício sem
 // filtro (mesmas linhas, mesma ordem, mesmo corte do realizado da versão da DRE), EMPILHADOS numa aba só (pedido
 // do usuário: antes era uma aba por ano), do mais antigo pro mais novo, com a coluna Exercício. As colunas da tabela da tela e, ao lado, o que a tela mostra ao passar o mouse
-// (vencimentos, nome e nº do documento, parcelas, código da natureza, % do rateio). Gerado num worker
-// (dre-exportacao/exportacao.isolada.js): a GENESIS passa de 100 mil linhas.
+// (vencimentos, nome e nº do documento, parcelas, código da natureza, % do rateio). Gerado na fila das exportações
+// (exportacoes/fila.js: processo separado, prioridade baixa): a GENESIS passa de 100 mil linhas.
 
 const LINHA_CABECALHO = 6;
 const ORIGEM = { P: 'A pagar', R: 'A receber', E: 'Movimento', M: 'Movimento' };
