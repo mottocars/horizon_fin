@@ -10,6 +10,8 @@ const { CORES, FORMATOS, borda, preencher, dataExcel, dataHoraExcel, cabecalho, 
 //   Planilha travada: só a coluna Valor pode ser alterada. Meses (03/12/2026, pedido do usuário): exatamente a
 //   Data início / Data fim da aba Orçamentos, em todos os centros (sem trava do cronograma de obras). Sem esse período
 //   (chamada antiga), 24 meses a partir do mês atual, ou até o último mês HORIZON - INFORMADO da versão (no máximo 60).
+//   Centros: os do filtro "Centro de custo" da aba (vazio = todos com Projeta DFC). A importação só mexe nas linhas que
+//   estão no arquivo, então um layout filtrado não apaga nada dos outros centros.
 // - importar(): lê esse Excel e grava os valores como HORIZON - INFORMADO (via = 'PLANILHA'), como se
 //   tivessem sido digitados — entram na próxima "Salvar Versão". Primeiro a prévia (o que muda e os erros
 //   por linha); com `aplicar`, grava. Célula vazia limpa o valor.
@@ -104,8 +106,10 @@ async function ultimaVersao(empresaId) {
 // ─── Layout ─────────────────────────────────────────────────────────────────────────────────────
 // `periodo` = { inicio, fim } ('AAAA-MM'): Data início / Data fim da aba Orçamentos — os meses da planilha, em todos os
 // centros.
+// `periodo` = { inicio, fim, centros }: Data início / Data fim ('AAAA-MM') e filtro "Centro de custo" (ids; vazio =
+// todos) da aba Orçamentos.
 async function layout(empresaId, usuarioId, periodo = {}) {
-  const [lista, cls, versao, { rows: valores }, { rows: [ultimoMes] }, { rows: emp }, { rows: usu }, efetivos] = await Promise.all([
+  const [todas, cls, versao, { rows: valores }, { rows: [ultimoMes] }, { rows: emp }, { rows: usu }, efetivos] = await Promise.all([
     combinacoes(empresaId),
     classificador(empresaId),
     ultimaVersao(empresaId),
@@ -122,6 +126,15 @@ async function layout(empresaId, usuarioId, periodo = {}) {
     pool.query('SELECT nome FROM usuarios WHERE id = $1', [usuarioId]),
     efetivosTipo(empresaId),
   ]);
+  const filtroCentros = periodo.centros?.length ? new Set(periodo.centros.map(Number)) : null;
+  const lista = filtroCentros ? todas.filter((c) => filtroCentros.has(Number(c.centro_id))) : todas;
+  if (!lista.length) {
+    throw erro(
+      400,
+      'Nenhum dos centros de custo escolhidos tem natureza HORIZON - INFORMADO ou máscara por tipo de parcela com tipos escolhidos (só entram centros com Projeta DFC).'
+    );
+  }
+  const qtdCentros = new Set(lista.map((c) => Number(c.centro_id))).size;
   let inicio = periodo.inicio;
   let fim = periodo.fim;
   if (!inicio || !fim || fim < inicio) {
@@ -150,6 +163,7 @@ async function layout(empresaId, usuarioId, periodo = {}) {
       filtros: [
         ['Empresa', empresa],
         ['Meses', `${rotuloMes(inicio)} a ${rotuloMes(fim)}`],
+        ['Centros', filtroCentros ? (qtdCentros === 1 ? lista[0].centro : `${qtdCentros} escolhidos no filtro`) : 'todos com Projeta DFC'],
         ['Valores', versao ? `versão ${versao.numero} do Orçamento, salva em ${dataHora(versao.criado_em)}${versao.usuario ? ` por ${versao.usuario}` : ''}` : 'nenhuma versão salva'],
         ['Origem', 'HORIZON - INFORMADO'],
       ],

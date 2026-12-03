@@ -13,6 +13,12 @@ const mesSchema = z
   .regex(/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/, 'Mês inválido.')
   .transform((v) => v.slice(0, 7))
   .optional();
+// Filtro "Centro de custo" da aba Orçamentos: ids separados por vírgula (vazio = todos).
+const centrosSchema = z
+  .string()
+  .regex(/^(\d+(,\d+)*)?$/, 'Centros inválidos.')
+  .optional()
+  .transform((v) => (v ? v.split(',').map(Number) : []));
 
 function erro(status, message) {
   const e = new Error(message);
@@ -25,12 +31,20 @@ function erro(status, message) {
 async function layout(req, res, next) {
   try {
     const empresaId = empresaIdSchema.parse(req.params.empresaId);
-    const periodo = { inicio: mesSchema.parse(req.query.inicio || undefined), fim: mesSchema.parse(req.query.fim || undefined) };
+    const periodo = {
+      inicio: mesSchema.parse(req.query.inicio || undefined),
+      fim: mesSchema.parse(req.query.fim || undefined),
+      centros: centrosSchema.parse(req.query.centros || undefined),
+    };
     iniciarExportacao(
       req,
       res,
       { modulo: SERVICO, funcao: 'layout', args: [empresaId, req.user.id, periodo] },
-      { rotulo: `Planilha Orçamentária (empresa ${empresaId}, ${periodo.inicio || '?'} a ${periodo.fim || '?'})` }
+      {
+        rotulo: `Planilha Orçamentária (empresa ${empresaId}, ${periodo.inicio || '?'} a ${periodo.fim || '?'}${
+          periodo.centros.length ? `, ${periodo.centros.length} centro(s)` : ''
+        })`,
+      }
     );
   } catch (err) {
     if (err.issues) return next(erro(400, err.issues[0].message));

@@ -4,12 +4,13 @@ import { exportarArquivo, executarTrabalho } from './exportacoes.api';
 // Planilha Orçamentária do DFC Construtoras (aba Orçamentos): layout para baixar e importação na
 // Nova versão (backend dfc-planilha-orcamentaria).
 
-// Layout (.xlsx travado) -> { blob, nome }. `periodo` = { inicio, fim } ('AAAA-MM'): Data início / Data fim da aba
-// Orçamentos — os meses da planilha, em todos os centros. Sem limite de linhas: gerado na fila das exportações
-// (processo separado, prioridade baixa — exportacoes.api.js).
-export function baixarLayoutOrcamento(empresaId, periodo = {}, aoMudar) {
+// Layout (.xlsx travado) -> { blob, nome }. `inicio`/`fim` ('AAAA-MM'): Data início / Data fim da aba Orçamentos — os
+// meses da planilha; `centros`: filtro "Centro de custo" da aba (vazio = todos). Sem limite de linhas: gerado na fila
+// das exportações (processo separado, prioridade baixa — exportacoes.api.js).
+export function baixarLayoutOrcamento(empresaId, { inicio, fim, centros = [] } = {}, aoMudar) {
+  const params = { inicio, fim, ...(centros.length ? { centros: centros.join(',') } : {}) };
   return exportarArquivo(
-    () => http.get(`/dfc-planilha-orcamentaria/${empresaId}/layout`, { params: periodo }),
+    () => http.get(`/dfc-planilha-orcamentaria/${empresaId}/layout`, { params }),
     'Planilha Orçamentária.xlsx',
     aoMudar
   );

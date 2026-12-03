@@ -612,12 +612,12 @@ function DfcConstrutorasConteudo() {
     setErroLayout('');
     setBaixandoLayout(true);
     try {
-      const { blob, nome } = await baixarLayoutOrcamento(
-        empresaId,
-        inicioOrcamento && fimOrcamento && fimOrcamento >= inicioOrcamento
+      const { blob, nome } = await baixarLayoutOrcamento(empresaId, {
+        ...(inicioOrcamento && fimOrcamento && fimOrcamento >= inicioOrcamento
           ? { inicio: inicioOrcamento.slice(0, 7), fim: fimOrcamento.slice(0, 7) }
-          : {}
-      );
+          : {}),
+        centros: centrosFluxo,
+      });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
