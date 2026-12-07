@@ -348,7 +348,7 @@ function escrever(workbook, abas, C, d, meta) {
     titulo: 'POC por obra — como cada percentual foi calculado',
     subtitulo: C.usaPoc
       ? `Em cada ponto (véspera do período e fim de cada mês): POC de Receita = custo acumulado na máscara "${pocNome}" ÷ orçamento vigente, até 100%; POC de Despesa = fração ideal vendida (todo contrato, até o cancelado depois) + em permuta, sem trava; fração distratada até 100%. Arredondadas em 6 casas no percentual, como no sistema. Tudo em fórmulas sobre as bases.`
-      : 'POC de Receita não configurada (aba Configurações): as linhas de receita com POC ficam sem cálculo. POC de Despesa = fração vendida + em permuta; fração distratada até 100%.',
+      : 'POC de Receita não configurada (aba Configurações): as linhas com Tipo POC Receita ficam sem cálculo. POC de Despesa = fração vendida + em permuta; fração distratada até 100%.',
     linhas: C.poc,
     meta,
     estiloLinha: (l) => (l.referencia === 'Véspera do período' ? CORES.CINZA_CLARO : null),

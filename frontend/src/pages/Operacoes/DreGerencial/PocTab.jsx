@@ -598,7 +598,7 @@ const STATUS_POC = {
 // lado; aberta, a conta — acumulado × POC = reconhecido acumulado; − o já reconhecido antes; = o do
 // intervalo; e o saldo a reconhecer.
 function LinhaReconhecimento({ linha, colunas, aberta, onAlternar, noIntervalo }) {
-  const s = STATUS_POC[linha.tipo];
+  const s = STATUS_POC[linha.fator || linha.tipo];
   const dado = (c) => c.foto.linhas[linha.id];
   const conta = [
     { rotulo: 'Acumulado (base até o fim)', valor: (c) => dado(c)?.acumulado },
@@ -606,7 +606,7 @@ function LinhaReconhecimento({ linha, colunas, aberta, onAlternar, noIntervalo }
       rotulo: '× POC aplicada = reconhecido acumulado',
       valor: (c) => dado(c)?.reconhecido,
       extra: (c) => (dado(c) ? pct6(dado(c).poc) : null),
-      dica: linha.estorno ? 'Fração distratada' : linha.tipo === 'RECEITA' ? 'POC de Receita' : 'POC de Despesa',
+      dica: linha.estorno ? 'Fração distratada' : (linha.fator || linha.tipo) === 'RECEITA' ? 'POC de Receita' : 'POC de Despesa',
     },
     { rotulo: '(−) Já reconhecido antes', valor: (c) => (dado(c) ? -dado(c).anterior : null) },
     { rotulo: `(=) Reconhecido ${noIntervalo}`, valor: (c) => dado(c)?.periodo, forte: true },

@@ -154,7 +154,7 @@ const pocTool = {
           const partes = D.poc.partes(l, x);
           return {
             linha: l.descricao,
-            tipo: l.estorno ? 'estorno de custo' : l.tipo === 'RECEITA' ? 'POC de Receita' : 'POC de Despesa',
+            tipo: l.estorno ? 'estorno de custo' : (l.fator || l.tipo) === 'RECEITA' ? 'POC de Receita' : 'POC de Despesa',
             acumulado: r2(x.acumulado),
             poc_aplicada: r8(x.poc),
             reconhecido: r2(x.reconhecido),

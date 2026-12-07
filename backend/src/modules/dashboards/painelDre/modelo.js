@@ -150,7 +150,10 @@ function prepararPoc(D, poc) {
     return { ...l, calculo: m?.calculo || null, grupo: m?.grupo?.id ?? null, nome: nome(l.descricao) };
   });
   const grupoCiv = linhas.find((l) => l.estorno)?.grupo ?? null;
-  const ehCiv = (l) => l.tipo === 'DESPESA' && !l.estorno && grupoCiv !== null && l.grupo === grupoCiv;
+  // tipo = o que a linha é (receita / despesa); fator = o multiplicador do Tipo POC (RECEITA = POC de Receita,
+  // DESPESA = fração vendida), independente da base — ex.: comissão do Financeiro com Tipo POC Receita.
+  const fatorDe = (l) => l.fator || l.tipo;
+  const ehCiv = (l) => l.tipo === 'DESPESA' && fatorDe(l) === 'DESPESA' && !l.estorno && grupoCiv !== null && l.grupo === grupoCiv;
   const ehVendas = (l) => l.tipo === 'RECEITA' && (l.calculo === 'VALOR_VENDAS' || l.calculo === 'RECEITA_PERMUTA');
   const custoPoc = poc?.poc_receita_mascara?.id ?? null;
 
@@ -158,7 +161,7 @@ function prepararPoc(D, poc) {
     if (!x) return { obra: 0, vendas: 0 };
     const antiga = x.acumulado_inicio * (x.poc - x.poc_inicio);
     const nova = (x.acumulado - x.acumulado_inicio) * x.poc;
-    return l.tipo === 'RECEITA' ? { obra: antiga, vendas: nova } : { obra: nova, vendas: antiga };
+    return fatorDe(l) === 'RECEITA' ? { obra: antiga, vendas: nova } : { obra: nova, vendas: antiga };
   };
 
   const obras = (poc?.obras || []).map((o) => {
@@ -243,7 +246,7 @@ function prepararPoc(D, poc) {
   };
   carteira.margemApropriarPct = div(carteira.margemApropriar, carteira.aRecReceita - carteira.aRecSemOrcamento);
   carteira.fatiaObra = div(carteira.recObra, carteira.recObra + carteira.recVendas);
-  return { linhas, obras, carteira, ehCiv, ehVendas, custoPoc, partes, raw: poc };
+  return { linhas, obras, carteira, ehCiv, ehVendas, fatorDe, custoPoc, partes, raw: poc };
 }
 
 // ─── De onde veio a receita reconhecida ──────────────────────────────────────────────────────────
@@ -510,13 +513,13 @@ const somar = (a, id, v) => {
 function deltaVendas(D, x) {
   const d = {};
   if (!x) return d;
-  const { obras, linhas, partes, ehVendas } = D.poc;
+  const { obras, linhas, partes, ehVendas, fatorDe } = D.poc;
   obras.forEach((o) =>
     linhas.forEach((l) => {
       const p = o.foto.linhas[l.id];
       if (!p) return;
       if (ehVendas(l)) somar(d, l.id, x * partes(l, p).vendas);
-      else if (l.tipo === 'DESPESA' && !l.estorno) somar(d, l.id, x * partes(l, p).vendas);
+      else if (fatorDe(l) === 'DESPESA' && !l.estorno) somar(d, l.id, x * partes(l, p).vendas);
     })
   );
   return d;
@@ -526,7 +529,7 @@ function deltaVendas(D, x) {
 function deltaObra(D, avanco, revisao) {
   const d = {};
   if (!avanco && !revisao) return d;
-  const { obras, linhas, ehCiv, custoPoc } = D.poc;
+  const { obras, linhas, ehCiv, custoPoc, fatorDe } = D.poc;
   obras.forEach((o) => {
     if (!(o.orcamento > 0) || o.pocR === null) return;
     const orc2 = o.orcamento * (1 + revisao);
@@ -536,7 +539,7 @@ function deltaObra(D, avanco, revisao) {
     linhas.forEach((l) => {
       const p = o.foto.linhas[l.id];
       if (!p) return;
-      if (l.tipo === 'RECEITA') somar(d, l.id, p.acumulado * dpoc);
+      if (fatorDe(l) === 'RECEITA') somar(d, l.id, p.acumulado * dpoc);
     });
     if (extra > 0) {
       // O custo a mais entra no CIV pela fração vendida; o estorno devolve a parte distratada.

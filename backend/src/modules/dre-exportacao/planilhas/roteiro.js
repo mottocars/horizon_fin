@@ -47,7 +47,7 @@ function alertas(d, L, J = null) {
   const { m } = d;
   const soma = (xs, k) => xs.reduce((t, x) => t + (Number(x[k]) || 0), 0);
 
-  if (!m.pocEm) add('Atenção', 'POC de Receita não configurada (aba Configurações): as receitas com POC ficam sem cálculo.', null, null, 'Parâmetros');
+  if (!m.pocEm) add('Atenção', 'POC de Receita não configurada (aba Configurações): as linhas com Tipo POC Receita ficam sem cálculo.', null, null, 'Parâmetros');
   if (!d.resultado.avaliacao_vertical) add('Info', 'Avaliação Vertical não configurada: a AV % fica vazia.', null, null, 'Parâmetros');
   const semCalculo = m.mascaras.filter((x) => d.regras.get(x.id).tipo === 'SEM_CALCULO');
   if (semCalculo.length) add('Atenção', `Linhas da DRE sem cálculo (traço na tela): ${semCalculo.map((x) => x.descricao).join(', ')}.`, semCalculo.length, null, 'Parâmetros › Máscaras');

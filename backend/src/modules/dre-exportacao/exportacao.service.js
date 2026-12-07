@@ -47,9 +47,11 @@ function regraDa(x, m) {
     };
   }
   if (!m.calculavel(x)) {
-    const motivo =
-      CALCULOS_RECEITA.has(x.calculo) && x.realiza_poc && x.tipo_poc === 'RECEITA'
-        ? 'POC de Receita não configurada (aba Configurações)'
+    const temBase = doFinanceiro(x) || CALCULOS_RECEITA.has(x.calculo);
+    const motivo = m.comPocReceita(x)
+      ? 'POC de Receita não configurada (aba Configurações)'
+      : temBase && x.realiza_poc && !x.tipo_poc
+        ? '% POC marcada sem Tipo POC (aba Máscaras)'
         : 'sem Origem/Cálculo válido na aba Máscaras';
     return { tipo: 'SEM_CALCULO', curto: 'Sem cálculo', texto: `Sem cálculo: ${motivo}` };
   }
@@ -60,10 +62,15 @@ function regraDa(x, m) {
     curto,
     texto,
   });
+  // Base × multiplicador independentes: a base vem da Origem/Cálculo e o fator do Tipo POC.
   if (m.custoCiv(x)) return fin('POC_DESPESA', 'POC de Despesa', 'Lançado na máscara (acumulado) × POC de Despesa (fração vendida + permutada)');
-  if (m.comPocDespesa(x))
-    return fin('POC_DESPESA_LIQ', 'POC Despesa − distratos', 'Lançado na máscara (acumulado) × (POC de Despesa − fração distratada)');
-  if (doFinanceiro(x) && !x.realiza_poc) return fin(null, 'Sem POC (emissão)', 'Lançado na máscara no mês (emissão do título; data do movimento no extrato)');
+  if (doFinanceiro(x)) {
+    if (m.comPocDespesa(x))
+      return fin('POC_DESPESA_LIQ', 'POC Despesa − distratos', 'Lançado na máscara (acumulado) × (POC de Despesa − fração distratada)');
+    if (m.comPocReceita(x))
+      return fin('POC_RECEITA', 'POC de Receita', 'Lançado na máscara (acumulado) × POC de Receita (obra executada: custo ÷ orçamento)');
+    return fin(null, 'Sem POC (emissão)', 'Lançado na máscara no mês (emissão do título; data do movimento no extrato)');
+  }
   if (x.calculo === 'ESTORNO_CUSTO') {
     const grupo = m.custosDoGrupo(x);
     return fin(
@@ -75,6 +82,14 @@ function regraDa(x, m) {
     );
   }
   const b = BASE_RECEITA[x.calculo];
+  if (m.comPocDespesa(x))
+    return {
+      tipo: 'RECEITA',
+      fator: 'POC_DESPESA_LIQ',
+      base: { fonte: b.fonte, coluna: b.coluna },
+      curto: 'POC Despesa − distratos',
+      texto: `Base acumulada de ${b.texto} × (POC de Despesa − fração distratada)`,
+    };
   const poc = m.comPocReceita(x);
   return {
     tipo: 'RECEITA',

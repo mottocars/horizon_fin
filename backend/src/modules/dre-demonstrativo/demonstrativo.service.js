@@ -186,20 +186,34 @@ function montarPocReceita(orcamentos, custoAte) {
 
 // Quais máscaras calculam como (a partir da aba Máscaras e da aba Configurações) — usado pra saber o
 // que carregar (`idsFinanceiro`) e, no motor, como reconhecer cada linha.
+//
+// Cada linha = base × multiplicador, e os dois são independentes (pedido do usuário, 07/12/2026):
+//   base — da Origem/Cálculo: o lançado no Financeiro (Entradas e Saídas) ou a base de receita (vendas,
+//          permutas, correção, estornos, distratos);
+//   multiplicador — do Tipo POC: Receita = POC de Receita (obra executada); Despesa = POC de Despesa
+//          (fração vendida + permutada − distratada; no CIV, sem descontar a distratada — o Estorno de Custo
+//          devolve essa parte); sem % POC = 1.
+// Ex.: DESPESAS COMISSÃO (Financeiro) com Tipo POC Receita = comissão lançada × POC da obra.
+// `comPocReceita` / `comPocDespesa` dizem o multiplicador, qualquer que seja a base.
 function regras(mascaras, cfg) {
   const mascaraPoc = cfg[0]?.id ? { id: cfg[0].id, descricao: cfg[0].descricao } : null;
-  const comPocReceita = (m) => CALCULOS_RECEITA.has(m.calculo) && m.realiza_poc && m.tipo_poc === 'RECEITA';
-  const usaPoc = Boolean(mascaraPoc) && mascaras.some(comPocReceita);
-  // Linhas do Financeiro; CIV = as com POC de Despesa do grupo que tem o Estorno de Custo.
-  const gruposCiv = new Set(mascaras.filter((m) => m.calculo === 'ESTORNO_CUSTO').map((m) => m.parent_id));
   const doFinanceiro = (m) => m.origem === 'FINANCEIRO' && m.calculo === 'ENTRADAS_SAIDAS';
-  const comPocDespesa = (m) => doFinanceiro(m) && m.realiza_poc && m.tipo_poc === 'DESPESA';
-  const custoCiv = (m) => comPocDespesa(m) && gruposCiv.has(m.parent_id);
+  const deReceita = (m) => CALCULOS_RECEITA.has(m.calculo);
+  const temBase = (m) => doFinanceiro(m) || deReceita(m);
+  const comPocReceita = (m) => temBase(m) && m.realiza_poc && m.tipo_poc === 'RECEITA';
+  const comPocDespesa = (m) => temBase(m) && m.realiza_poc && m.tipo_poc === 'DESPESA';
+  const usaPoc = Boolean(mascaraPoc) && mascaras.some(comPocReceita);
+  // CIV = as do Financeiro com POC de Despesa do grupo que tem o Estorno de Custo.
+  const gruposCiv = new Set(mascaras.filter((m) => m.calculo === 'ESTORNO_CUSTO').map((m) => m.parent_id));
+  const custoCiv = (m) => doFinanceiro(m) && comPocDespesa(m) && gruposCiv.has(m.parent_id);
   const semPoc = (m) => doFinanceiro(m) && !m.realiza_poc;
   const idsFinanceiro = [
-    ...new Set([...(usaPoc ? [mascaraPoc.id] : []), ...mascaras.filter((m) => comPocDespesa(m) || semPoc(m)).map((m) => m.id)]),
+    ...new Set([
+      ...(usaPoc ? [mascaraPoc.id] : []),
+      ...mascaras.filter((m) => doFinanceiro(m) && (semPoc(m) || comPocDespesa(m) || comPocReceita(m))).map((m) => m.id),
+    ]),
   ];
-  return { mascaraPoc, comPocReceita, usaPoc, doFinanceiro, comPocDespesa, custoCiv, semPoc, idsFinanceiro };
+  return { mascaraPoc, comPocReceita, usaPoc, doFinanceiro, deReceita, comPocDespesa, custoCiv, semPoc, idsFinanceiro };
 }
 
 // Lê do banco tudo o que o motor usa (os dados "crus"), sem calcular nada — a Projeção da DRE
@@ -310,7 +324,7 @@ function construir({ centrosDre, mascaras, cfg, aliquotas, filtro = [], unidades
   const obras = centrosDre.filter((c) => !pedidos.size || pedidos.has(c.id));
   const ids = obras.map((c) => c.id);
   const idsOk = new Set(ids);
-  const { mascaraPoc, comPocReceita, usaPoc, comPocDespesa, custoCiv, semPoc, idsFinanceiro } = regras(mascaras, cfg);
+  const { mascaraPoc, comPocReceita, usaPoc, doFinanceiro, deReceita, comPocDespesa, custoCiv, idsFinanceiro } = regras(mascaras, cfg);
   const { serie: base, centros: unidadesPorCentro } = montarBases(unidadesCentros, corr, (id) => idsOk.has(Number(id)));
   const custoAte = new Map(idsFinanceiro.map((id) => [id, serie(custos.filter((c) => c.mascara_id === id))]));
   const pocEm = usaPoc ? montarPocReceita(orcamentos, custoAte.get(mascaraPoc.id)) : null;
@@ -319,19 +333,25 @@ function construir({ centrosDre, mascaras, cfg, aliquotas, filtro = [], unidades
   // Custos do CIV que o Estorno de Custo devolve: os do mesmo grupo de nível 1.
   const custosDoGrupo = (m) => mascaras.filter((x) => custoCiv(x) && x.parent_id === m.parent_id);
 
-  // Reconhecido acumulado de uma máscara até D (nos centros da `lista`); null = sem cálculo.
+  // Calcula: o Estorno de Custo e toda linha com base (Financeiro ou receita) e multiplicador conhecido
+  // (sem % POC, POC de Despesa, ou POC de Receita com a máscara da POC configurada). % POC sem Tipo POC
+  // fica sem cálculo.
   const calculavel = (m) =>
-    (CALCULOS_RECEITA.has(m.calculo) && !(m.realiza_poc && m.tipo_poc !== 'RECEITA') && (!comPocReceita(m) || pocEm)) ||
-    comPocDespesa(m) ||
-    semPoc(m) ||
-    m.calculo === 'ESTORNO_CUSTO';
+    m.calculo === 'ESTORNO_CUSTO' ||
+    ((doFinanceiro(m) || deReceita(m)) && (!m.realiza_poc || comPocDespesa(m) || (comPocReceita(m) && Boolean(pocEm))));
+  // Base acumulada até D (o lançado no Financeiro ou a base de receita) e o multiplicador em D.
+  const baseAte = (m, id, data) => (doFinanceiro(m) ? custoAte.get(m.id)(id, data) : base[m.calculo](id, data));
+  const fatorEm = (m, id, data) => {
+    if (custoCiv(m)) return pocDespesa(id, data);
+    if (comPocDespesa(m)) return pocDespesa(id, data) - fracaoDistratada(id, data);
+    if (comPocReceita(m)) return pocEm(id, data).poc;
+    return 1;
+  };
+  // Reconhecido acumulado de uma máscara até D (nos centros da `lista`).
   const reconhecidoNoCentro = (m, id, data) => {
-    if (custoCiv(m)) return custoAte.get(m.id)(id, data) * pocDespesa(id, data);
-    if (comPocDespesa(m)) return custoAte.get(m.id)(id, data) * (pocDespesa(id, data) - fracaoDistratada(id, data));
-    if (semPoc(m)) return custoAte.get(m.id)(id, data);
     if (m.calculo === 'ESTORNO_CUSTO')
       return -custosDoGrupo(m).reduce((s, x) => s + custoAte.get(x.id)(id, data), 0) * fracaoDistratada(id, data);
-    return base[m.calculo](id, data) * (comPocReceita(m) ? pocEm(id, data).poc : 1);
+    return baseAte(m, id, data) * fatorEm(m, id, data);
   };
 
   return {
@@ -351,7 +371,10 @@ function construir({ centrosDre, mascaras, cfg, aliquotas, filtro = [], unidades
     comPocReceita,
     comPocDespesa,
     custoCiv,
+    doFinanceiro,
     calculavel,
+    baseAte,
+    fatorEm,
     reconhecidoNoCentro,
   };
 }

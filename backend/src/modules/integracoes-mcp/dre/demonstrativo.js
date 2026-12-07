@@ -287,7 +287,9 @@ const explicar = {
       base_nova_x_fator: r2(soma('base_nova_x_fator')),
       leitura:
         regra.fator === 'POC_RECEITA'
-          ? 'Avanço = o que já estava vendido × o quanto a obra andou no período. Base nova = vendas/permutas/correção do período × a POC de hoje.'
+          ? regra.base?.fonte === 'FIN'
+            ? 'Avanço = o já lançado × o quanto a obra andou no período. Base nova = o lançado no período × a POC de hoje.'
+            : 'Avanço = o que já estava vendido × o quanto a obra andou no período. Base nova = vendas/permutas/correção do período × a POC de hoje.'
           : regra.fator
             ? 'Avanço = custo já gasto × a fração vendida a mais no período (vendas novas carregam custo). Base nova = custo gasto no período × a fração vendida de hoje.'
             : 'Sem POC: tudo é base nova (o lançado no período).',

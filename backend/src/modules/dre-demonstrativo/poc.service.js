@@ -91,7 +91,7 @@ async function rastrear(empresaId, { de, ate, centros: filtro = [] }) {
     agrupadores.unidades(empresaId),
   ]);
   const { obras, mascaras, base, unidadesPorCentro, custoAte, pocEm, pocDespesa, fracaoDistratada, custosDoGrupo } = m;
-  const { comPocReceita, comPocDespesa, custoCiv, calculavel, reconhecidoNoCentro } = m;
+  const { comPocReceita, comPocDespesa, doFinanceiro, calculavel, baseAte, fatorEm, reconhecidoNoCentro } = m;
   // O estoque (ticket médio e unidades a avaliar) na posição do limite do realizado, como a aba Unidades — as
   // disponíveis do motor são as de hoje (a vendida depois do limite sumiria do valor do estoque).
   const estoque = new Map(
@@ -107,10 +107,9 @@ async function rastrear(empresaId, { de, ate, centros: filtro = [] }) {
   const linhas = mascaras.filter((x) => calculavel(x) && (comPocReceita(x) || comPocDespesa(x) || x.calculo === 'ESTORNO_CUSTO'));
   // Base acumulada e POC aplicada de uma linha em D — acumulado × poc = reconhecidoNoCentro (mesma conta).
   const decompor = (x, id, D) => {
-    if (comPocReceita(x)) return { acumulado: base[x.calculo](id, D), poc: pocEm(id, D).poc };
-    if (custoCiv(x)) return { acumulado: custoAte.get(x.id)(id, D), poc: pocDespesa(id, D) };
-    if (comPocDespesa(x)) return { acumulado: custoAte.get(x.id)(id, D), poc: pocDespesa(id, D) - fracaoDistratada(id, D) };
-    return { acumulado: -custosDoGrupo(x).reduce((t, y) => t + custoAte.get(y.id)(id, D), 0), poc: fracaoDistratada(id, D) };
+    if (x.calculo === 'ESTORNO_CUSTO')
+      return { acumulado: -custosDoGrupo(x).reduce((t, y) => t + custoAte.get(y.id)(id, D), 0), poc: fracaoDistratada(id, D) };
+    return { acumulado: baseAte(x, id, D), poc: fatorEm(x, id, D) };
   };
 
   const fotoPocDespesa = (id, D) => {
@@ -178,7 +177,11 @@ async function rastrear(empresaId, { de, ate, centros: filtro = [] }) {
     linhas: linhas.map((x) => ({
       id: x.id,
       descricao: x.descricao,
-      tipo: comPocReceita(x) ? 'RECEITA' : 'DESPESA',
+      // tipo: o que a linha é (receita = base de vendas/permutas/correção/estornos; despesa = lançado no
+      // Financeiro e o Estorno de Custo); fator: o multiplicador do Tipo POC (independente da base — ex.:
+      // comissão do Financeiro × POC de Receita é DESPESA com fator RECEITA).
+      tipo: doFinanceiro(x) || x.calculo === 'ESTORNO_CUSTO' ? 'DESPESA' : 'RECEITA',
+      fator: comPocReceita(x) ? 'RECEITA' : 'DESPESA',
       estorno: x.calculo === 'ESTORNO_CUSTO',
     })),
     obras: obras.map((c) => ({
