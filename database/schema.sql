@@ -47,6 +47,9 @@ CREATE TABLE usuarios (
     tema_destaque     VARCHAR(20) NOT NULL DEFAULT 'azul'
                         CHECK (tema_destaque IN ('azul', 'verde', 'grafite', 'roxo', 'laranja')),
     ativo             BOOLEAN DEFAULT TRUE,
+    -- Versão das sessões: vai dentro dos tokens (sv). Subir o número derruba todo login aberto do usuário
+    -- (desativar o usuário, ou Encerrar sessões de todos em Cadastros › Usuários).
+    sessao_versao     INTEGER NOT NULL DEFAULT 0,
     criado_em         TIMESTAMP DEFAULT NOW(),
     atualizado_em     TIMESTAMP DEFAULT NOW()
 );

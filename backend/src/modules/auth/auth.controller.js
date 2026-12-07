@@ -30,9 +30,12 @@ async function refresh(req, res, next) {
       err.expose = true;
       throw err;
     }
-    const result = authService.refresh(refreshToken);
+    const result = await authService.refresh(refreshToken);
     res.json(result);
   } catch (err) {
+    // Sessão encerrada (usuário desativado ou "Encerrar sessões de todos"): recusa normal, não é token forjado
+    // nem varredura — a vigilância trata como sessão vencida.
+    if (err.sessaoEncerrada) req.tokenVencido = true;
     next(err);
   }
 }

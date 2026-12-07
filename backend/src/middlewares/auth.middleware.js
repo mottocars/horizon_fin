@@ -10,6 +10,7 @@ const vigilancia = require('../modules/alertas-seguranca/vigilancia');
 // token, carrega do banco o perfil, as telas e as empresas do usuário, e
 // barra na hora:
 //   - usuário inativado/excluído (o token de 15 min não vale mais nada);
+//   - sessão encerrada: token com versão (sv) diferente de usuarios.sessao_versao;
 //   - qualquer empresa pedida em query/body (empresa_id, empresaId,
 //     empresa_ids) que não seja uma das empresas do usuário.
 // Empresa na URL (:empresaId) e IDs de recursos (nota, certificado,
@@ -27,7 +28,7 @@ async function carregarUsuario(id) {
   if (emCache && emCache.expira > Date.now()) return emCache.valor;
 
   const { rows } = await pool.query(
-    `SELECT u.id, u.permissao, u.ativo, u.telas_permitidas, u.telas_administrador,
+    `SELECT u.id, u.permissao, u.ativo, u.sessao_versao, u.telas_permitidas, u.telas_administrador,
             COALESCE(array_agg(ue.empresa_id) FILTER (WHERE ue.empresa_id IS NOT NULL), '{}') AS empresa_ids
      FROM usuarios u
      LEFT JOIN usuarios_empresas ue ON ue.usuario_id = u.id
@@ -41,6 +42,7 @@ async function carregarUsuario(id) {
         id: row.id,
         permissao: row.permissao,
         ativo: row.ativo,
+        sessaoVersao: row.sessao_versao,
         telas: row.telas_permitidas || [],
         telasAdministrador: row.telas_administrador || [],
         empresaIds: row.permissao === 'MASTER' ? null : new Set(row.empresa_ids.map(Number)),
@@ -116,6 +118,15 @@ async function autenticar(req, res) {
   if (!usuario || !usuario.ativo) {
     vigilancia.aoRecusarToken(req, 'inativo', { usuarioId: Number(payload.sub) });
     res.status(401).json({ message: 'Usuário inativo ou inexistente.' });
+    return false;
+  }
+  // Sessão encerrada (desativação ou "Encerrar sessões de todos" subiram usuarios.sessao_versao): o token é
+  // de um login anterior. Sem alerta — depois de encerrar as de todos, cada navegador aberto bate aqui uma vez
+  // — e marcado como vencido pra vigilância não somar como varredura. O refresh também recusa e o frontend
+  // manda pro login.
+  if ((Number(payload.sv) || 0) !== usuario.sessaoVersao) {
+    req.tokenVencido = true;
+    res.status(401).json({ message: 'Sua sessão foi encerrada. Entre de novo.' });
     return false;
   }
   req.user = {

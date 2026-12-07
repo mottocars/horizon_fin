@@ -10,6 +10,7 @@ router.get('/', controller.list);
 // Antes de '/:id' — senão "acessos" vira um id.
 router.get('/acessos', controller.listAcessos);
 router.put('/acessos', controller.atualizarAcessos);
+router.post('/encerrar-sessoes', controller.encerrarSessoesDeTodos);
 router.get('/:id', controller.getById);
 router.post('/', controller.create);
 router.put('/:id', controller.update);

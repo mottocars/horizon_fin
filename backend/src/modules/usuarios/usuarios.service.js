@@ -244,10 +244,55 @@ async function atualizarAcessos(usuarios) {
   }
 }
 
+// Desativar também encerra as sessões: sobe usuarios.sessao_versao (todo token já emitido deixa de valer, mesmo
+// se o usuário for reativado depois) e revoga as conexões de IA (Claude/MCP). Reativar não devolve nada disso —
+// o usuário entra de novo com a senha. Caso de 07/12/2026: um navegador do exterior com o token de renovação do
+// guilherme.branco voltou a funcionar 7 minutos depois da reativação.
 async function setAtivo(id, ativo) {
-  const { rowCount } = await pool.query('UPDATE usuarios SET ativo = $1 WHERE id = $2', [ativo, id]);
-  if (rowCount === 0) return null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rowCount } = await client.query(
+      `UPDATE usuarios
+       SET ativo = $1,
+           sessao_versao = CASE WHEN $1 THEN sessao_versao ELSE sessao_versao + 1 END
+       WHERE id = $2`,
+      [ativo, id]
+    );
+    if (rowCount === 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    if (!ativo) {
+      await client.query(
+        'UPDATE mcp_oauth_sessoes SET revogada_em = NOW() WHERE usuario_id = $1 AND revogada_em IS NULL',
+        [id]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
   return getById(id);
+}
+
+// "Encerrar sessões de todos" (Cadastros › Usuários, só Master): sobe a versão das sessões de todos os
+// usuários — cada navegador/celular aberto cai no login na próxima chamada. As conexões de IA (Claude/MCP) e as
+// chaves da API Horizon não entram: têm revogação própria nas Integrações. Devolve quantos usuários ativos
+// foram afetados e a versão nova de quem pediu (pra ele continuar logado neste navegador).
+async function encerrarSessoesDeTodos(solicitanteId) {
+  const { rows } = await pool.query(
+    `UPDATE usuarios SET sessao_versao = sessao_versao + 1
+     RETURNING id, ativo, sessao_versao`
+  );
+  const solicitante = rows.find((r) => r.id === Number(solicitanteId));
+  return {
+    usuariosAtivos: rows.filter((r) => r.ativo).length,
+    sessaoVersaoSolicitante: solicitante ? solicitante.sessao_versao : null,
+  };
 }
 
 // Autoatendimento: o próprio usuário editando "Meu perfil". Diferente de
@@ -312,6 +357,7 @@ async function completarPrimeiroAcesso(id, data) {
 }
 
 module.exports = {
+  encerrarSessoesDeTodos,
   list,
   listAcessos,
   getById,

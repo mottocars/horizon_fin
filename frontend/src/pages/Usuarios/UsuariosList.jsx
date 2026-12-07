@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Users as UsersIcon, Crown, User as UserIcon } from 'lucide-react';
+import { Plus, Search, Users as UsersIcon, Crown, User as UserIcon, LogOut } from 'lucide-react';
 import Card from '../../components/Card';
 import Button from '../../components/Button';
 import Pagination from '../../components/Pagination';
 import SearchableSelect from '../../components/SearchableSelect';
-import { listUsuarios } from '../../api/usuarios.api';
+import Modal from '../../components/Modal';
+import { listUsuarios, encerrarSessoesDeTodos } from '../../api/usuarios.api';
 import { useAuth } from '../../auth/AuthContext';
 import { podeCriarUsuario } from '../../utils/permissoes';
 
@@ -29,6 +30,18 @@ export default function UsuariosList() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [loading, setLoading] = useState(false);
+  // Encerrar sessões de todos: null = fechado; { etapa: 'confirmar' | 'feito', ... }
+  const [encerrar, setEncerrar] = useState(null);
+
+  async function confirmarEncerrar() {
+    setEncerrar({ etapa: 'confirmar', salvando: true });
+    try {
+      const r = await encerrarSessoesDeTodos();
+      setEncerrar({ etapa: 'feito', usuariosAtivos: r.usuariosAtivos });
+    } catch (err) {
+      setEncerrar({ etapa: 'confirmar', erro: err.response?.data?.message || 'Não foi possível encerrar as sessões.' });
+    }
+  }
 
   // O backend já restringe sozinho (empresas em comum + esconde Master) —
   // não precisa mandar nenhum filtro daqui.
@@ -82,12 +95,20 @@ export default function UsuariosList() {
               />
             </div>
           </div>
-          {podeCriar && (
-            <Button onClick={() => navigate('/cadastros/usuarios/novo')}>
-              <Plus size={16} />
-              Novo Usuário
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {isMaster && (
+              <Button variant="secondary" onClick={() => setEncerrar({ etapa: 'confirmar' })}>
+                <LogOut size={16} />
+                Encerrar sessões
+              </Button>
+            )}
+            {podeCriar && (
+              <Button onClick={() => navigate('/cadastros/usuarios/novo')}>
+                <Plus size={16} />
+                Novo Usuário
+              </Button>
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -188,6 +209,40 @@ export default function UsuariosList() {
           </>
         )}
       </Card>
+
+      <Modal open={!!encerrar} title="Encerrar sessões de todos" onClose={() => !encerrar?.salvando && setEncerrar(null)}>
+        {encerrar?.etapa === 'feito' ? (
+          <div className="space-y-4 text-sm text-gray-600">
+            <p>
+              Pronto. As sessões de {encerrar.usuariosAtivos} usuário{encerrar.usuariosAtivos === 1 ? '' : 's'} ativo
+              {encerrar.usuariosAtivos === 1 ? '' : 's'} foram encerradas: cada navegador ou celular aberto volta para o login
+              na próxima ação.
+            </p>
+            <p>Você continua conectado neste navegador.</p>
+            <div className="flex justify-end">
+              <Button onClick={() => setEncerrar(null)}>Fechar</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4 text-sm text-gray-600">
+            <p>
+              Todos os usuários, de todas as empresas, serão desconectados e precisarão entrar de novo com usuário e senha.
+              Inclui os seus outros aparelhos — só este navegador continua conectado.
+            </p>
+            <p>Use em caso de suspeita de acesso indevido. As conexões de IA (Claude) e as chaves da API não são afetadas.</p>
+            {encerrar?.erro && <p className="text-red-600">{encerrar.erro}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" disabled={encerrar?.salvando} onClick={() => setEncerrar(null)}>
+                Cancelar
+              </Button>
+              <Button variant="danger" loading={encerrar?.salvando} onClick={confirmarEncerrar}>
+                <LogOut size={16} />
+                Encerrar sessões
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

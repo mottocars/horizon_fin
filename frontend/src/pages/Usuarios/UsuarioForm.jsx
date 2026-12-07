@@ -375,7 +375,9 @@ export default function UsuarioForm() {
     const acao = novoStatus ? 'reativar' : 'desativar';
     const confirmado = await confirm({
       title: `${novoStatus ? 'Reativar' : 'Desativar'} usuário`,
-      description: `Deseja realmente ${acao} o acesso de "${usuario.nome}"?`,
+      description: novoStatus
+        ? `Deseja realmente ${acao} o acesso de "${usuario.nome}"? Será preciso entrar de novo com usuário e senha.`
+        : `Deseja realmente ${acao} o acesso de "${usuario.nome}"? Todas as sessões abertas (computador, celular e conexões de IA) serão encerradas.`,
       confirmLabel: novoStatus ? 'Reativar' : 'Desativar',
       variant: novoStatus ? 'default' : 'warning',
     });

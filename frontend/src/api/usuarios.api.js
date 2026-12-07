@@ -41,3 +41,13 @@ export function getMapaAcessos() {
 export function salvarAcessos(alteracoes) {
   return http.put('/usuarios/acessos', { alteracoes }).then((res) => res.data);
 }
+
+// Encerrar sessões de todos (só Master): derruba o login de todo mundo. Quem pediu recebe tokens novos e
+// continua logado neste navegador.
+export function encerrarSessoesDeTodos() {
+  return http.post('/usuarios/encerrar-sessoes').then((res) => {
+    localStorage.setItem('horizon_token', res.data.token);
+    localStorage.setItem('horizon_refresh_token', res.data.refreshToken);
+    return res.data;
+  });
+}

@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const service = require('./usuarios.service');
 const { limparCacheUsuario } = require('../../middlewares/auth.middleware');
+const { emitirTokens } = require('../auth/auth.service');
 const { bloqueiosDoUsuario, liberarUsuario } = require('../../middlewares/rateLimit.middleware');
 const primeiroAcessoCodigo = require('../users/primeiroAcessoCodigo.service');
 const TELAS = require('../../config/telas');
@@ -351,6 +352,22 @@ async function setStatus(req, res, next) {
   }
 }
 
+// Botão "Encerrar sessões de todos" (Cadastros › Usuários). Só Master — derruba o login de todo mundo, de
+// todas as empresas. Quem pediu recebe tokens novos e continua logado neste navegador (os outros aparelhos
+// dele também caem).
+async function encerrarSessoesDeTodos(req, res, next) {
+  try {
+    const solicitante = await service.getById(req.user.id);
+    if (solicitante?.permissao !== 'MASTER') throw forbidden('Somente um usuário Master pode encerrar as sessões de todos.');
+    const r = await service.encerrarSessoesDeTodos(req.user.id);
+    limparCacheUsuario(null);
+    console.log(`[usuarios] Sessões de todos encerradas pelo usuário ${req.user.id} (${r.usuariosAtivos} usuários ativos).`);
+    res.json({ usuariosAtivos: r.usuariosAtivos, ...emitirTokens(req.user.id, r.sessaoVersaoSolicitante) });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Bloqueios temporários (senha errada 10 vezes = 15 min; excesso de
 // chamadas/downloads = 1 min; código do primeiro acesso errado 5 vezes).
 // "Inativo" não entra aqui — tem o botão Reativar próprio.
@@ -394,6 +411,7 @@ module.exports = {
   update,
   atualizarAcessos,
   setStatus,
+  encerrarSessoesDeTodos,
   getBloqueios,
   desbloquear,
   paramUsuarioAcessivel,

@@ -6,7 +6,7 @@ const env = require('../../config/env');
 async function login(username, senha) {
   const { rows } = await pool.query(
     `SELECT u.id, u.nome, u.email, u.username, u.senha_hash, u.avatar_url, u.ativo, u.permissao,
-            u.telas_permitidas, u.telas_administrador, u.primeiro_acesso, u.tema_modo, u.tema_destaque,
+            u.telas_permitidas, u.telas_administrador, u.primeiro_acesso, u.tema_modo, u.tema_destaque, u.sessao_versao,
             COALESCE(array_agg(ue.empresa_id) FILTER (WHERE ue.empresa_id IS NOT NULL), '{}') AS empresa_ids
      FROM usuarios u
      LEFT JOIN usuarios_empresas ue ON ue.usuario_id = u.id
@@ -31,12 +31,7 @@ async function login(username, senha) {
     throw err;
   }
 
-  const token = jwt.sign({ sub: usuario.id }, env.jwt.secret, {
-    expiresIn: env.jwt.expiresIn,
-  });
-  const refreshToken = jwt.sign({ sub: usuario.id }, env.jwt.refreshSecret, {
-    expiresIn: env.jwt.refreshExpiresIn,
-  });
+  const { token, refreshToken } = emitirTokens(usuario.id, usuario.sessao_versao);
 
   return {
     token,
@@ -58,19 +53,45 @@ async function login(username, senha) {
   };
 }
 
-function refresh(refreshToken) {
-  try {
-    const payload = jwt.verify(refreshToken, env.jwt.refreshSecret);
-    const token = jwt.sign({ sub: payload.sub }, env.jwt.secret, {
-      expiresIn: env.jwt.expiresIn,
-    });
-    return { token };
-  } catch (err) {
-    const e = new Error('Refresh token inválido ou expirado.');
-    e.status = 401;
-    e.expose = true;
-    throw e;
-  }
+// sv = versão das sessões do usuário (usuarios.sessao_versao). Desativar o usuário ou "Encerrar sessões de
+// todos" sobe a versão no banco, e todo token com a versão antiga deixa de valer — o de acesso (15 min) no
+// auth.middleware e o de renovação (7 dias) aqui no refresh. Token sem sv (emitido antes de 07/12/2026) = 0.
+function emitirTokens(usuarioId, sessaoVersao) {
+  const dados = { sub: usuarioId, sv: Number(sessaoVersao) || 0 };
+  return {
+    token: jwt.sign(dados, env.jwt.secret, { expiresIn: env.jwt.expiresIn }),
+    refreshToken: jwt.sign(dados, env.jwt.refreshSecret, { expiresIn: env.jwt.refreshExpiresIn }),
+  };
 }
 
-module.exports = { login, refresh };
+function recusarRefresh() {
+  const e = new Error('Refresh token inválido ou expirado.');
+  e.status = 401;
+  e.expose = true;
+  return e;
+}
+
+// Antes era só a assinatura do JWT: um navegador com o token de renovação guardado continuava renovando por
+// 7 dias mesmo com o usuário desativado e reativado. Agora confere no banco se o usuário está ativo e se a
+// sessão é da versão atual.
+async function refresh(refreshToken) {
+  let payload;
+  try {
+    payload = jwt.verify(refreshToken, env.jwt.refreshSecret);
+  } catch {
+    throw recusarRefresh();
+  }
+  const { rows } = await pool.query('SELECT id, ativo, sessao_versao FROM usuarios WHERE id = $1', [Number(payload.sub)]);
+  const usuario = rows[0];
+  if (!usuario || !usuario.ativo || (Number(payload.sv) || 0) !== usuario.sessao_versao) {
+    const e = recusarRefresh();
+    e.sessaoEncerrada = true;
+    throw e;
+  }
+  const token = jwt.sign({ sub: usuario.id, sv: usuario.sessao_versao }, env.jwt.secret, {
+    expiresIn: env.jwt.expiresIn,
+  });
+  return { token };
+}
+
+module.exports = { login, refresh, emitirTokens };
