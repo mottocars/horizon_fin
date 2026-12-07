@@ -3,14 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Users as UsersIcon, Crown, User as UserIcon, LogOut } from 'lucide-react';
 import Card from '../../components/Card';
 import Button from '../../components/Button';
-import Pagination from '../../components/Pagination';
 import SearchableSelect from '../../components/SearchableSelect';
 import Modal from '../../components/Modal';
 import { listUsuarios, encerrarSessoesDeTodos } from '../../api/usuarios.api';
 import { useAuth } from '../../auth/AuthContext';
 import { podeCriarUsuario } from '../../utils/permissoes';
-
-const LIMIT = 8;
 
 const PERMISSAO_INFO = {
   MASTER: { label: 'Master', className: 'bg-purple-50 text-purple-600', Icon: Crown },
@@ -26,7 +23,6 @@ export default function UsuariosList() {
   // Empresa pra eles (é sempre a mesma).
   const isMaster = user?.permissao === 'MASTER';
   const [usuarios, setUsuarios] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [loading, setLoading] = useState(false);
@@ -45,13 +41,13 @@ export default function UsuariosList() {
 
   // O backend já restringe sozinho (empresas em comum + esconde Master) —
   // não precisa mandar nenhum filtro daqui.
-  const loadUsuarios = useCallback(async (page, searchTerm, status) => {
+  // Todos os usuários numa tela só (sem paginação — pedido de 07/12/2026).
+  const loadUsuarios = useCallback(async (searchTerm, status) => {
     setLoading(true);
     try {
       const ativo = status === 'ativos' ? true : status === 'inativos' ? false : undefined;
-      const result = await listUsuarios({ page, limit: LIMIT, search: searchTerm, ativo });
+      const result = await listUsuarios({ limit: 'todos', search: searchTerm, ativo });
       setUsuarios(result.data);
-      setPagination(result.pagination);
     } finally {
       setLoading(false);
     }
@@ -59,7 +55,7 @@ export default function UsuariosList() {
 
   useEffect(() => {
     const timeout = setTimeout(() => {
-      loadUsuarios(1, search, statusFilter);
+      loadUsuarios(search, statusFilter);
     }, 300);
     return () => clearTimeout(timeout);
   }, [search, statusFilter, loadUsuarios]);
@@ -201,11 +197,9 @@ export default function UsuariosList() {
                 })}
               </tbody>
             </table>
-            <Pagination
-              page={pagination.page}
-              totalPages={pagination.totalPages}
-              onChange={(page) => loadUsuarios(page, search, statusFilter)}
-            />
+            <div className="pt-3 text-xs text-gray-400">
+              {usuarios.length} usuário{usuarios.length === 1 ? '' : 's'}
+            </div>
           </>
         )}
       </Card>

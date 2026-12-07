@@ -42,6 +42,11 @@ export function salvarAcessos(alteracoes) {
   return http.put('/usuarios/acessos', { alteracoes }).then((res) => res.data);
 }
 
+// Encerrar sessões de um usuário (sem desativar): derruba os logins abertos dele.
+export function encerrarSessoesUsuario(id) {
+  return http.post(`/usuarios/${id}/encerrar-sessoes`);
+}
+
 // Encerrar sessões de todos (só Master): derruba o login de todo mundo. Quem pediu recebe tokens novos e
 // continua logado neste navegador.
 export function encerrarSessoesDeTodos() {

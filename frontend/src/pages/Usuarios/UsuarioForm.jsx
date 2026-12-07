@@ -22,6 +22,7 @@ import {
   Search,
   Lock,
   LockOpen,
+  LogOut,
 } from 'lucide-react';
 import Card from '../../components/Card';
 import Button from '../../components/Button';
@@ -34,6 +35,7 @@ import {
   setUsuarioStatus,
   getBloqueiosUsuario,
   desbloquearUsuario,
+  encerrarSessoesUsuario,
 } from '../../api/usuarios.api';
 import { useConfirm } from '../../confirm/ConfirmContext';
 import { TELAS_SISTEMA } from '../../config/telasSistema';
@@ -104,6 +106,8 @@ export default function UsuarioForm() {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
+  // Encerrar sessões (só deste usuário): 'salvando' | 'feito' | null
+  const [encerrando, setEncerrando] = useState(null);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
@@ -392,6 +396,25 @@ export default function UsuarioForm() {
     }
   }
 
+  async function handleEncerrarSessoes() {
+    const confirmado = await confirm({
+      title: 'Encerrar sessões',
+      description: `Desconectar "${usuario.nome}" de todos os aparelhos (computador, celular, outros navegadores)? O usuário continua ativo e entra de novo com usuário e senha.`,
+      confirmLabel: 'Encerrar sessões',
+      variant: 'warning',
+    });
+    if (!confirmado) return;
+
+    setEncerrando('salvando');
+    try {
+      await encerrarSessoesUsuario(id);
+      setEncerrando('feito');
+    } catch (err) {
+      setEncerrando(null);
+      setError(err.response?.data?.message || 'Não foi possível encerrar as sessões.');
+    }
+  }
+
   async function handleDesbloquear() {
     const confirmado = await confirm({
       title: 'Desbloquear usuário',
@@ -505,6 +528,21 @@ export default function UsuarioForm() {
               >
                 {usuario.ativo ? 'Ativo' : 'Inativo'}
               </span>
+              {usuario.ativo &&
+                (encerrando === 'feito' ? (
+                  <span className="text-xs text-emerald-600">Sessões encerradas</span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={encerrando === 'salvando'}
+                    onClick={handleEncerrarSessoes}
+                    title="Desconecta o usuário de todos os aparelhos, sem desativar"
+                  >
+                    <LogOut size={16} />
+                    Encerrar sessões
+                  </Button>
+                ))}
               <Button
                 type="button"
                 variant={usuario.ativo ? 'danger' : 'secondary'}

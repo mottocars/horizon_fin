@@ -23,8 +23,9 @@ const SELECT_BASE = `
 `;
 const GROUP_BY = 'GROUP BY u.id';
 
+// limit null = todos de uma vez (Cadastros › Usuários lista sem paginação desde 07/12/2026).
 async function list({ page = 1, limit = 10, search = '', ativo, empresaIds, excludeMaster }) {
-  const offset = (page - 1) * limit;
+  const offset = limit ? (page - 1) * limit : 0;
   const searchTerm = `%${search}%`;
   const conditions = ['(u.nome ILIKE $1 OR u.email ILIKE $1 OR u.username ILIKE $1)'];
   const params = [searchTerm];
@@ -70,7 +71,7 @@ async function list({ page = 1, limit = 10, search = '', ativo, empresaIds, excl
       page,
       limit,
       total: countRows[0].total,
-      totalPages: Math.max(1, Math.ceil(countRows[0].total / limit)),
+      totalPages: limit ? Math.max(1, Math.ceil(countRows[0].total / limit)) : 1,
     },
   };
 }
@@ -279,6 +280,12 @@ async function setAtivo(id, ativo) {
   return getById(id);
 }
 
+// "Encerrar sessões" de um usuário: sobe só a versão dele (os logins abertos caem; o cadastro fica como está).
+async function encerrarSessoes(id) {
+  const { rowCount } = await pool.query('UPDATE usuarios SET sessao_versao = sessao_versao + 1 WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
 // "Encerrar sessões de todos" (Cadastros › Usuários, só Master): sobe a versão das sessões de todos os
 // usuários — cada navegador/celular aberto cai no login na próxima chamada. As conexões de IA (Claude/MCP) e as
 // chaves da API Horizon não entram: têm revogação própria nas Integrações. Devolve quantos usuários ativos
@@ -357,6 +364,7 @@ async function completarPrimeiroAcesso(id, data) {
 }
 
 module.exports = {
+  encerrarSessoes,
   encerrarSessoesDeTodos,
   list,
   listAcessos,

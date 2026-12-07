@@ -126,7 +126,9 @@ const updateSchema = comValidacoesDeNegocio(
 async function list(req, res, next) {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    // limit=todos: a lista de Cadastros › Usuários mostra todos numa tela só (LIMIT NULL = sem limite).
+    const limit =
+      req.query.limit === 'todos' ? null : Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const search = (req.query.search || '').toString();
     let ativo;
     if (req.query.ativo === 'true') ativo = true;
@@ -352,6 +354,23 @@ async function setStatus(req, res, next) {
   }
 }
 
+// Botão "Encerrar sessões" no cadastro de um usuário: derruba só os logins dele (computador, celular...), sem
+// desativar — ele entra de novo com a senha. Mesmas travas do Desativar (Master oculto pra quem não é Master;
+// ninguém abre o próprio cadastro por aqui). Conexões de IA e chaves da API ficam (revogação própria).
+async function encerrarSessoes(req, res, next) {
+  try {
+    if (Number(req.params.id) === req.user.id) throw forbidden('Use o botão de encerrar sessões de todos para as suas.');
+    await garantirAlvoNaoEhMasterOculto(req, req.params.id);
+    const ok = await service.encerrarSessoes(req.params.id);
+    if (!ok) return res.status(404).json({ message: 'Usuário não encontrado.' });
+    limparCacheUsuario(req.params.id);
+    console.log(`[usuarios] Sessões do usuário ${req.params.id} encerradas pelo usuário ${req.user.id}.`);
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Botão "Encerrar sessões de todos" (Cadastros › Usuários). Só Master — derruba o login de todo mundo, de
 // todas as empresas. Quem pediu recebe tokens novos e continua logado neste navegador (os outros aparelhos
 // dele também caem).
@@ -411,6 +430,7 @@ module.exports = {
   update,
   atualizarAcessos,
   setStatus,
+  encerrarSessoes,
   encerrarSessoesDeTodos,
   getBloqueios,
   desbloquear,
