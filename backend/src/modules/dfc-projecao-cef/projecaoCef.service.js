@@ -341,18 +341,9 @@ async function orcamento(empresaId) {
     });
   });
 
-  // Aviso de origem sem conta — só nos planos usados por alguma obra projetada.
+  // Sem aviso de origem sem conta: o plano não é obrigado a ter as Origens Projeção da CEF
+  // (CEF_CREDITO_PJ, CEF_JUROS, CEF_AMORTIZACAO…) — a origem sem conta só fica fora do orçamento.
   const avisos = [];
-  const projetados = [...new Set(rows.map((r) => r.sienge_id))];
-  const nomeVersao = Object.fromEntries(versoes.map((v) => [v.centro_id, v.name]));
-  const planosUsados = new Set(projetados.map((sid) => (planos[sid] ? sid : 'global')));
-  planosUsados.forEach((chave) => {
-    const onde = chave === 'global' ? 'no plano Global' : `na versão do plano de ${nomeVersao[chave]}`;
-    Object.keys(SAIDAS).forEach((origem) => {
-      if (regras.cefPorOrigem.has(origem)) return; // vai pela máscara (aba Máscaras)
-      if (planos[chave][origem] === undefined) avisos.push(`Nenhuma conta com a Origem Projeção ${origem} ${onde} (aba Plano Contas).`);
-    });
-  });
 
   const { rows: execucoes } = await pool.query(
     `SELECT e.sienge_id, e.atualizado_em, e.versao_parametros, u.nome AS usuario
