@@ -98,6 +98,8 @@ function base(workbook, { nome, titulo, subtitulo, colunas, linhas, estiloLinha,
 
 const CLASSIFICACAO = [
   { chave: 'centro', rotulo: 'Centro de custo', largura: 22 },
+  // Agrupador da DFC do centro (aba Centros Custos), como no Excel de auditoria da DRE; vazio = fora de agrupador.
+  { chave: 'agrupador', rotulo: 'Agrupador', largura: 20 },
   { chave: 'plano', rotulo: 'Plano de contas', largura: 12 },
   { chave: 'mascara_n1', rotulo: 'Máscara N1', largura: 26 },
   { chave: 'lado', rotulo: 'Entrada / Saída', largura: 10 },

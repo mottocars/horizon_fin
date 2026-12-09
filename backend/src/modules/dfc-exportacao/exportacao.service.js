@@ -37,10 +37,17 @@ const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 // Com tipo de parcela (máscara detalhada por tipo de parcela), o tipo vai no fim.
 const chave = (centro, conta, mes, tipo = '') => `${centro}|${conta}|${mes}${tipo ? `|${tipo}` : ''}`;
 
+// `agrupador`: o nome do agrupador da DFC em que o centro está (aba Centros Custos — dfc-agrupadores), pra coluna
+// "Agrupador" das bases (pedido de 09/12/2026, como no Excel de auditoria da DRE); null = fora de agrupador.
 async function centrosInfo(empresaId) {
-  const { rows } = await pool.query('SELECT sienge_id, name, codigo_contrato_caixa, projeta_dfc FROM centros_custo_sienge WHERE empresa_id = $1', [
-    empresaId,
-  ]);
+  const { rows } = await pool.query(
+    `SELECT c.sienge_id, c.name, c.codigo_contrato_caixa, c.projeta_dfc, a.nome AS agrupador
+       FROM centros_custo_sienge c
+       LEFT JOIN dfc_agrupadores_centros ac ON ac.empresa_id = c.empresa_id AND ac.centro_id = c.sienge_id
+       LEFT JOIN dfc_agrupadores a ON a.id = ac.agrupador_id
+      WHERE c.empresa_id = $1`,
+    [empresaId]
+  );
   return new Map(rows.map((r) => [r.sienge_id, r]));
 }
 
@@ -97,6 +104,7 @@ async function baseRealizado(empresaId, fluxo, centros) {
       empresa: r.company_name || '',
       conta_bancaria: `${r.conta_nome || ''} (${r.numero_conta})`.trim(),
       centro: centros.get(r.centro_id)?.name || `Centro ${r.centro_id}`,
+      agrupador: centros.get(r.centro_id)?.agrupador || '',
       ...cls,
       origem: ORIGEM_EXTRATO[r.statement_origin] || r.statement_origin || '',
       titulo: r.bill_id ? `${r.bill_id}${r.installment_number ? `/${r.installment_number}` : ''}` : '',
@@ -269,6 +277,7 @@ async function baseProjetado(empresaId, fluxo, centros) {
     const comum = {
       mes: c.mes,
       centro: centros.get(c.centro_id)?.name || `Centro ${c.centro_id}`,
+      agrupador: centros.get(c.centro_id)?.agrupador || '',
       ...c.cls,
       origem: ROTULO_ORIGEM[c.origem] || c.origem,
       origem_id: c.origem,
