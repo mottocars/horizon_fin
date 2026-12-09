@@ -48,3 +48,9 @@ export function moverCentroDfc(empresaId, siengeId, agrupadorId) {
 export function listUnidadesDfc(empresaId) {
   return http.get(`/dfc-centros/${empresaId}/unidades`).then((res) => res.data);
 }
+
+// Ordem livre da aba Centros Custos (arrastando centros e agrupadores): `ordem` = todos os sienge_id na ordem da
+// tela; `movido` = o que foi arrastado (só pro carimbo da versão). Devolve os centros na ordem nova.
+export function reordenarCentrosCustoDfc(empresaId, ordem, movido) {
+  return http.put(`/dfc-centros/${empresaId}/ordem`, { ordem, movido }).then((res) => res.data);
+}

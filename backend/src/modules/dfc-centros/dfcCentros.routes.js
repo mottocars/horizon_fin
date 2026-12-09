@@ -21,6 +21,8 @@ router.post('/:empresaId/agrupadores', controller.criarAgrupador);
 router.put('/:empresaId/agrupadores/:agrupadorId', controller.atualizarAgrupador);
 router.delete('/:empresaId/agrupadores/:agrupadorId', controller.excluirAgrupador);
 router.put('/:empresaId/:siengeId/agrupador', controller.moverCentro);
+// Ordem livre da aba (arrastando) — antes da rota do centro, senão "ordem" vira um :siengeId.
+router.put('/:empresaId/ordem', controller.reordenar);
 router.put('/:empresaId/:siengeId', controller.update);
 
 module.exports = router;

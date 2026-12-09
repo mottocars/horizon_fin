@@ -105,6 +105,31 @@ async function update(req, res, next) {
   }
 }
 
+// Ordem livre da aba (arrastando centros e agrupadores — pedido de 09/12/2026): grava a lista inteira. O carimbo
+// diz o que mudou de lugar; arrastes seguidos do mesmo usuário viram uma linha só (chave).
+const ordemSchema = z.object({
+  ordem: z.array(z.coerce.number().int().positive('Centro de custo inválido.')).max(5000),
+  movido: z.string().max(200).optional(),
+});
+
+async function reordenar(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const { ordem, movido } = ordemSchema.parse(req.body || {});
+    const antes = (await service.list(empresaId)).map((x) => Number(x.sienge_id));
+    const depois = await service.reordenar(empresaId, ordem);
+    if (antes.join(',') !== depois.map((x) => Number(x.sienge_id)).join(',')) {
+      await carimbar(req, {
+        descricao: movido ? `Mudou a ordem dos centros de custo (moveu ${movido}).` : 'Mudou a ordem dos centros de custo.',
+        detalhes: { campo: 'ordem', antes, depois: depois.map((x) => Number(x.sienge_id)) },
+      });
+    }
+    res.json(depois);
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
 // ------------------------------------------------------------------------------------- agrupadores
 // (dfc-agrupadores/agrupadores.service.js: um agrupador junta centros; o Projeta DFC é o dele.)
 
@@ -223,7 +248,6 @@ async function moverCentro(req, res, next) {
       await carimbar(req, {
         descricao: `${partes.join('; ')}.`,
         detalhes: { centro_id: siengeId, campo: 'agrupador', antes: r.de ? r.de.id : null, depois: r.para ? r.para.id : null },
-        chave: null,
       });
     }
     res.json({ centros, agrupadores: await agrupadores.listarAgrupadores(empresaId) });
@@ -237,6 +261,7 @@ module.exports = {
   listContratosCaixa,
   listProjetosPrevision,
   update,
+  reordenar,
   listAgrupadores,
   unidades,
   criarAgrupador,

@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Building2, Check, ChevronRight, GripVertical, Layers, Loader2, Pencil, Trash2, TriangleAlert, X } from 'lucide-react';
 import SearchableSelect from '../../../components/SearchableSelect';
+import { Indicador } from '../../../components/MascarasArvoreEditor';
 import Modal from '../../../components/Modal';
 import Button from '../../../components/Button';
 import { useLeituraDfc } from './leituraDfc';
@@ -13,6 +14,7 @@ import {
   listContratosCaixaDfc,
   listProjetosPrevisionDfc,
   moverCentroDfc,
+  reordenarCentrosCustoDfc,
   updateCentroCustoDfc,
 } from '../../../api/dfcCentros.api';
 import { nomeCentro } from '../../../utils/centroCusto';
@@ -55,9 +57,11 @@ const naturezaDoGrupo = (membros) =>
 //
 // AGRUPADORES (pedido de 09/12/2026 — backend/src/modules/dfc-agrupadores; próprios da DFC, independentes dos da
 // DRE): mesma aba Centros Custos da DRE Gerencial (DreGerencial/CentrosCustosTab.jsx). Botão "Novo agrupador" no topo
-// da página; arrastar um centro e soltar sobre o agrupador (ou sobre um centro dele) põe o centro nele; soltar sobre um
-// centro fora de agrupador tira. A DFC não tem ordem manual: o agrupador fica na posição do primeiro centro dele. O
-// "Projeta DFC" é o do agrupador (vale pros centros dele). No Plano Contas, os planos mostram os agrupadores.
+// da página. ORDEM LIVRE (pedido de 09/12/2026, como na DRE): centros e agrupadores se arrastam pela alça pra qualquer
+// posição (o agrupador leva o bloco inteiro) e a ordem fica gravada (dfc_ordem). Soltar um centro no meio da linha de
+// um agrupador põe o centro nele; entre dois centros do agrupador também; soltar fora tira; na borda de cima/de baixo
+// da linha do agrupador, o centro fica antes/depois dele, fora. O "Projeta DFC" é o do agrupador (vale pros centros
+// dele). No Plano Contas, os planos mostram os agrupadores.
 const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }, ref) {
   const [centros, setCentros] = useState([]);
   const [agrupadores, setAgrupadores] = useState([]);
@@ -71,7 +75,7 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
   const [erroSalvar, setErroSalvar] = useState('');
   const [salvoAlgumaVez, setSalvoAlgumaVez] = useState(false);
 
-  // Arraste de um centro: o id dele e o destino — { grupo: id } (entrar no agrupador) ou { grupo: null } (sair).
+  // Arraste: { tipo: 'centro' | 'grupo', id, rotulo } e o destino — { posicao } (entre linhas) ou { grupo } (sobre o agrupador).
   const [arrastado, setArrastado] = useState(null);
   const [alvo, setAlvo] = useState(null);
 
@@ -149,8 +153,8 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
 
   // ------------------------------------------------------------------ linhas (agrupadores + centros)
 
-  // Os agrupadores vazios no topo (onde a gente acabou de criar); depois a ordem da lista, com cada agrupador na
-  // posição do primeiro centro dele (os centros logo abaixo) e os centros fora de agrupador no lugar deles.
+  // Os agrupadores vazios no topo (onde a gente acabou de criar); depois a ordem gravada (dfc_ordem), com cada
+  // agrupador na posição do primeiro centro dele (os centros logo abaixo) e os centros fora de agrupador no lugar deles.
   const linhas = useMemo(() => {
     const porId = new Map(agrupadores.map((g) => [g.id, g]));
     const lista = agrupadores
@@ -273,12 +277,12 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
 
   const podeArrastar = !somenteLeitura;
 
-  function iniciarArraste(e, centro) {
+  function iniciarArraste(e, item) {
     e.stopPropagation();
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', `centro:${centro.sienge_id}`);
+    e.dataTransfer.setData('text/plain', `${item.tipo}:${item.id}`);
     // adia pra o navegador capturar a "foto" da linha antes de esmaecer a original
-    requestAnimationFrame(() => setArrastado(centro));
+    requestAnimationFrame(() => setArrastado(item));
   }
 
   function encerrarArraste() {
@@ -286,32 +290,105 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
     setAlvo(null);
   }
 
-  // Sobre o agrupador ou um centro dele: entrar nele. Sobre um centro fora de agrupador: sair do agrupador.
-  function mirar(e, l) {
+  // Sobre uma linha: metade de cima = antes dela; metade de baixo = depois. Arrastando um centro por cima do
+  // cabeçalho de um agrupador: no meio, o alvo é o agrupador inteiro (entrar nele); nas bordas (30%), antes/depois dele.
+  function mirar(e, i) {
     if (!arrastado) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
-    const grupo = l.g ? l.g.id : null;
-    if (!alvo || alvo.grupo !== grupo) setAlvo({ grupo });
+    const l = visiveis[i];
+    const r = e.currentTarget.getBoundingClientRect();
+    if (arrastado.tipo === 'centro' && l.tipo === 'grupo') {
+      const faixa = r.height * 0.3;
+      if (e.clientY < r.top + faixa || e.clientY > r.bottom - faixa) {
+        const posicao = e.clientY < r.top + faixa ? i : i + 1;
+        if (!alvo || alvo.posicao !== posicao) setAlvo({ posicao });
+        return;
+      }
+      if (!alvo || alvo.grupo !== l.g.id) setAlvo({ grupo: l.g.id });
+      return;
+    }
+    const posicao = e.clientY < r.top + r.height / 2 ? i : i + 1;
+    if (!alvo || alvo.posicao !== posicao) setAlvo({ posicao });
   }
 
+  // A ordem inteira dos centros (os de cada agrupador juntos), a partir das linhas — exatamente a ordem da tela.
+  const ordemDe = (ls) => ls.filter((l) => l.tipo === 'centro').map((l) => l.c.sienge_id);
+
+  // Mesma regra da aba da DRE (DreGerencial/CentrosCustosTab.jsx › soltar).
   async function soltar(e) {
     e.preventDefault();
-    const centro = arrastado;
+    const item = arrastado;
     const destino = alvo;
     encerrarArraste();
-    if (!centro || !destino || (centro.agrupador_id ?? null) === destino.grupo) return;
+    if (!item || !destino) return;
+
+    // As posições do arraste são da lista VISÍVEL (com inativos e agrupadores fechados escondidos): cada posição
+    // vira "antes desta linha" (ou "depois da última visível") na lista inteira.
+    let novas = [...linhas];
+    const naLista = (pos) =>
+      pos < visiveis.length ? linhas.indexOf(visiveis[pos]) : visiveis.length ? linhas.indexOf(visiveis[visiveis.length - 1]) + 1 : linhas.length;
+    let grupoNovo; // undefined = não muda de agrupador
+    if (item.tipo === 'grupo') {
+      // Bloco inteiro (cabeçalho + centros) pra posição; dentro de outro bloco, vai pro fim dele.
+      const ini = novas.findIndex((l) => l.tipo === 'grupo' && l.g.id === item.id);
+      const bloco = [novas[ini], ...novas.filter((l) => l.tipo === 'centro' && l.g?.id === item.id)];
+      let pos = naLista(destino.posicao);
+      while (pos < novas.length && pos > 0 && novas[pos].tipo === 'centro' && novas[pos].g && novas[pos - 1].g?.id === novas[pos].g.id) pos += 1;
+      const antes = novas.slice(0, pos).filter((l) => !bloco.includes(l));
+      const depois = novas.slice(pos).filter((l) => !bloco.includes(l));
+      novas = [...antes, ...bloco, ...depois];
+    } else {
+      const de = novas.findIndex((l) => l.tipo === 'centro' && l.c.sienge_id === item.id);
+      const linha = novas[de];
+      if (destino.grupo !== undefined) {
+        // Sobre o agrupador: entra no fim do bloco dele.
+        grupoNovo = destino.grupo === (linha.g?.id ?? null) ? undefined : destino.grupo;
+        novas.splice(de, 1);
+        let fim = novas.findIndex((l) => l.tipo === 'grupo' && l.g.id === destino.grupo) + 1;
+        while (fim < novas.length && novas[fim].tipo === 'centro' && novas[fim].g?.id === destino.grupo) fim += 1;
+        novas.splice(fim, 0, { ...linha, g: agrupadores.find((g) => g.id === destino.grupo) });
+      } else {
+        // Entre linhas: o agrupador é o de cima, se a linha de cima for o cabeçalho dele (aberto) ou se as duas
+        // linhas em volta forem dele; senão fica fora de agrupador.
+        const pos = destino.posicao;
+        const cima = visiveis[pos - 1];
+        const baixo = visiveis[pos];
+        const g =
+          cima?.tipo === 'grupo' && aberto(cima)
+            ? cima.g
+            : cima?.tipo === 'centro' && cima.g && baixo?.tipo === 'centro' && baixo.g?.id === cima.g.id
+              ? cima.g
+              : null;
+        grupoNovo = (g?.id ?? null) === (linha.g?.id ?? null) ? undefined : g?.id ?? null;
+        novas.splice(de, 1);
+        let para;
+        if (baixo === linha || (!baixo && cima === linha)) para = de;
+        else if (baixo) para = novas.indexOf(baixo);
+        else para = novas.indexOf(cima) + 1;
+        // Fora de agrupador logo abaixo de um: depois dos centros (inclusive os escondidos) dele.
+        if (!g && cima?.g) while (para < novas.length && novas[para].tipo === 'centro' && novas[para].g?.id === cima.g.id) para += 1;
+        novas.splice(para, 0, { ...linha, g });
+      }
+    }
+
+    const ordem = ordemDe(novas);
+    const mudouOrdem = ordem.join(',') !== centros.map((c) => c.sienge_id).join(',');
+    if (grupoNovo === undefined && !mudouOrdem) return;
     try {
       await gravar(async () => {
-        const r = await moverCentroDfc(empresaId, centro.sienge_id, destino.grupo);
-        setAgrupadores(r.agrupadores);
-        setCentros(r.centros);
-        // Abre o agrupador que recebeu o centro (pra mostrar que ele entrou).
-        if (destino.grupo !== null) setAbertos((atual) => new Set(atual).add(destino.grupo));
-      }, 'Não foi possível mover o centro.');
+        if (grupoNovo !== undefined) {
+          const r = await moverCentroDfc(empresaId, item.id, grupoNovo);
+          setAgrupadores(r.agrupadores);
+          setCentros(r.centros);
+          // Abre o agrupador que recebeu o centro (pra mostrar que ele entrou).
+          if (grupoNovo !== null) setAbertos((atual) => new Set(atual).add(grupoNovo));
+        }
+        if (mudouOrdem) setCentros(await reordenarCentrosCustoDfc(empresaId, ordem, item.rotulo));
+      }, 'Não foi possível salvar.');
     } catch {
-      /* idem */
+      /* a faixa vermelha mostra o erro */
     }
   }
 
@@ -326,8 +403,6 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
   }
 
   const statusSalvamento = pendentes > 0 ? 'salvando' : erroSalvar ? 'erro' : salvoAlgumaVez ? 'salvo' : null;
-  // Destino "sair do agrupador" (soltar sobre um centro solto) só vale pra quem está num agrupador.
-  const saindo = arrastado && alvo?.grupo === null && arrastado.agrupador_id;
 
   return (
     // Tabela dentro do quadro branco, com margem em volta (p-5) e cabeçalho de cantos de cima
@@ -385,7 +460,7 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
           >
             <span
               className="pl-5"
-              title="Arraste um centro pela alça e solte sobre um agrupador (ou um centro dele) para colocá-lo nele; solte sobre um centro fora de agrupador para tirá-lo."
+              title="Arraste centros e agrupadores pela alça para mudar a ordem. Solte um centro no meio da linha de um agrupador para colocá-lo nele; na borda de cima ou de baixo da linha, ele fica antes ou depois do agrupador, fora dele."
             >
               Centro de custo
             </span>
@@ -442,21 +517,37 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
               {centros.length === 0 ? 'Nenhum centro de custo nesta empresa.' : 'Nenhum centro de custo encontrado para essa busca.'}
             </div>
           ) : (
-            visiveis.map((l) => {
+            visiveis.map((l, i) => {
+              const indicadores = (
+                <>
+                  {alvo?.posicao === i && <Indicador />}
+                  {alvo?.posicao === visiveis.length && i === visiveis.length - 1 && <Indicador embaixo />}
+                </>
+              );
+
               if (l.tipo === 'grupo') {
                 const { g, membros } = l;
                 const natureza = naturezaDoGrupo(membros);
-                const sobre = arrastado && alvo?.grupo === g.id && arrastado.agrupador_id !== g.id;
+                const sobre = alvo?.grupo === g.id;
                 const mostrados = membros.filter(situacaoOk).length;
                 return (
                   <div
                     key={`g${g.id}`}
-                    onDragOver={(e) => mirar(e, l)}
+                    draggable={podeArrastar && editando?.id !== g.id}
+                    onDragStart={(e) => iniciarArraste(e, { tipo: 'grupo', id: g.id, rotulo: `o agrupador "${g.nome}"` })}
+                    onDragEnd={encerrarArraste}
+                    onDragOver={(e) => mirar(e, i)}
                     className={`${GRADE} group/linha relative border-b border-gray-100 py-1.5 pl-1.5 pr-4 ${
                       sobre ? 'bg-primary-100 ring-2 ring-inset ring-primary-400' : 'bg-primary-50/60 hover:bg-primary-50'
-                    }`}
+                    } ${arrastado?.tipo === 'grupo' && arrastado.id === g.id ? 'opacity-40' : ''}`}
                   >
+                    {indicadores}
                     <div className="flex min-w-0 items-center gap-2">
+                      <GripVertical
+                        size={14}
+                        className={`shrink-0 ${podeArrastar ? 'cursor-grab text-gray-300 group-hover/linha:text-gray-500' : 'text-gray-200'}`}
+                        title={podeArrastar ? 'Arraste para mudar a ordem do agrupador (leva os centros dele)' : 'Só leitura'}
+                      />
                       {/* Drilldown (span, não button: a aba fica num fieldset desativado na versão só leitura e abrir
                           continua valendo). */}
                       <span
@@ -466,7 +557,7 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
                         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && membros.length && alternar(g.id)}
                         aria-expanded={aberto(l)}
                         title={membros.length ? (aberto(l) ? 'Fechar' : 'Abrir os centros') : 'Agrupador vazio'}
-                        className={`ml-[22px] flex h-5 w-5 shrink-0 items-center justify-center rounded ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded ${
                           membros.length ? 'cursor-pointer text-primary-600 hover:bg-white' : 'text-gray-300'
                         }`}
                       >
@@ -547,25 +638,24 @@ const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, sit
 
               const { c: centro, g } = l;
               const obra = centro.natureza === 'OBRA';
-              const destinoSaida = saindo && !g;
               return (
                 <div
                   key={centro.sienge_id}
                   draggable={podeArrastar}
-                  onDragStart={(e) => iniciarArraste(e, centro)}
+                  onDragStart={(e) => iniciarArraste(e, { tipo: 'centro', id: centro.sienge_id, rotulo: `${centro.sienge_id} - ${nomeCentro(centro)}` })}
                   onDragEnd={encerrarArraste}
-                  onDragOver={(e) => mirar(e, l)}
-                  className={`${GRADE} group/linha relative border-b border-gray-100 py-0.5 pr-4 ${g ? 'pl-7' : 'pl-1.5'} ${
-                    destinoSaida ? 'bg-gray-100 ring-2 ring-inset ring-gray-300' : 'bg-white hover:bg-gray-50'
-                  } ${arrastado?.sienge_id === centro.sienge_id ? 'opacity-40' : ''}`}
-                  title={destinoSaida ? `Soltar aqui tira o centro do agrupador` : undefined}
+                  onDragOver={(e) => mirar(e, i)}
+                  className={`${GRADE} group/linha relative border-b border-gray-100 bg-white py-0.5 pr-4 hover:bg-gray-50 ${g ? 'pl-7' : 'pl-1.5'} ${
+                    arrastado?.tipo === 'centro' && arrastado.id === centro.sienge_id ? 'opacity-40' : ''
+                  }`}
                 >
+                  {indicadores}
                   {g && <span className="absolute bottom-0 left-3.5 top-0 w-px bg-primary-200" aria-hidden />}
                   <div className="flex min-w-0 items-center gap-2">
                     <GripVertical
                       size={14}
                       className={`shrink-0 ${podeArrastar ? 'cursor-grab text-gray-300 group-hover/linha:text-gray-500' : 'text-gray-200'}`}
-                      title={podeArrastar ? 'Arraste para soltar num agrupador (ou tirar dele)' : 'Só leitura'}
+                      title={podeArrastar ? 'Arraste para mudar a ordem ou soltar num agrupador' : 'Só leitura'}
                     />
                     <span className="shrink-0 text-xs tabular-nums text-gray-400">{centro.sienge_id}</span>
                     {/* Com apelido, mostra o apelido; o nome original do Sienge fica no balão. */}

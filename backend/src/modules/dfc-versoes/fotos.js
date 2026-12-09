@@ -63,7 +63,7 @@ async function apagar(db, schema) {
 // Volta as tabelas da DFC (tabelas.CONFIG com `restaura`) ao que está na cópia `schema`: apaga o que não existe
 // na cópia (filho → pai), depois insere o que falta e atualiza o que mudou (pai → filho), pela chave primária —
 // os ids continuam os mesmos. No cadastro do centro só voltam as colunas da DFC (Projeta DFC, Contrato Caixa,
-// Prevision) e, em `naturezaDe`, a natureza (Tipo) dos centros alterados pela aba Centros Custos da DFC nesta
+// Prevision, ordem da aba Centros Custos) e, em `naturezaDe`, a natureza (Tipo) dos centros alterados pela aba Centros Custos da DFC nesta
 // versão (a natureza é a mesma coluna da DRE: a alterada lá continua como está). Na conta bancária, só o Projeta DFC.
 async function restaurar(db, schema, empresaId, { naturezaDe = [] } = {}) {
   if (!nomeValido(schema)) throw new Error(`Schema inválido: ${schema}`);
@@ -94,11 +94,12 @@ async function restaurar(db, schema, empresaId, { naturezaDe = [] } = {}) {
   // As sequências dos ids (máscaras, parâmetros, dívida PJ) não andam pra trás: um id apagado não volta a ser usado.
   await db.query(
     `UPDATE public.centros_custo_sienge c
-        SET projeta_dfc = s.projeta_dfc, codigo_contrato_caixa = s.codigo_contrato_caixa, codigo_prevision = s.codigo_prevision
+        SET projeta_dfc = s.projeta_dfc, codigo_contrato_caixa = s.codigo_contrato_caixa, codigo_prevision = s.codigo_prevision,
+            dfc_ordem = s.dfc_ordem
        FROM ${schema}.centros_custo_sienge s
       WHERE c.empresa_id = $1 AND s.empresa_id = c.empresa_id AND s.sienge_id = c.sienge_id
         AND (c.projeta_dfc IS DISTINCT FROM s.projeta_dfc OR c.codigo_contrato_caixa IS DISTINCT FROM s.codigo_contrato_caixa
-             OR c.codigo_prevision IS DISTINCT FROM s.codigo_prevision)`,
+             OR c.codigo_prevision IS DISTINCT FROM s.codigo_prevision OR c.dfc_ordem IS DISTINCT FROM s.dfc_ordem)`,
     [empresaId]
   );
   if (naturezaDe.length) {

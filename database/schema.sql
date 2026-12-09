@@ -873,6 +873,8 @@ CREATE TABLE centros_custo_sienge (
     prevision_primary_view     BOOLEAN NOT NULL DEFAULT TRUE,
     codigo_construtor_vendas   VARCHAR(50),
     codigo_contrato_caixa      VARCHAR(50),
+    -- Posição na aba Centros Custos da DFC (ordem livre, arrastando). Null = nunca ordenado. Ver 2026-12-09-dfc-centros-ordem.sql.
+    dfc_ordem                  INTEGER,
     cep                        VARCHAR(8),
     cidade_enriquecida         VARCHAR(120),
     estado_enriquecido         VARCHAR(2),

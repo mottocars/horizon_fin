@@ -40,7 +40,7 @@ async function listarAgrupadores(empresaId, db = pool) {
     db.query(
       `SELECT ac.agrupador_id, ac.centro_id
          FROM dfc_agrupadores_centros ac JOIN centros_custo_sienge c ON c.empresa_id = ac.empresa_id AND c.sienge_id = ac.centro_id
-        WHERE ac.empresa_id = $1 ORDER BY c.sienge_id::text`,
+        WHERE ac.empresa_id = $1 ORDER BY c.dfc_ordem ASC NULLS LAST, c.sienge_id::text`,
       [empresaId]
     ),
   ]);
