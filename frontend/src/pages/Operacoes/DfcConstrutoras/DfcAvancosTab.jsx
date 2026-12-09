@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Activity, Check, HardHat, Loader2, Minus, Pencil, Plus, TriangleAlert } from 'lucide-react';
 import { listAvancosDfc, salvarAvancoManualDfc } from '../../../api/dfcAvancos.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 import iconCaixa from '../../../assets/integracoes/portal-construtoras.svg';
 import iconPrevision from '../../../assets/integracoes/prevision.svg';
 
@@ -364,7 +365,7 @@ export default function DfcAvancosTab({ empresaId, inicio, fim }) {
                           </span>
                           <span className="min-w-0">
                             <span className="block truncate text-xs font-semibold text-gray-900" title={obra.name}>
-                              {obra.name}
+                              {nomeCentro(obra)}
                             </span>
                             <span className="block truncate text-[10px] text-gray-400">{legendaObra(cen, mesAtual)}</span>
                           </span>

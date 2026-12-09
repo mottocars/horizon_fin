@@ -62,7 +62,7 @@ async function avancos(empresaId, inicio, fim, { todasObras = false } = {}) {
     `SELECT sienge_id, name, apelido, codigo_contrato_caixa, codigo_prevision, prevision_primary_view
        FROM centros_custo_sienge
       WHERE empresa_id = $1 AND natureza = 'OBRA' AND (projeta_dfc OR $2::boolean)
-      ORDER BY name ASC`,
+      ORDER BY COALESCE(NULLIF(TRIM(apelido), ''), name) ASC`,
     [empresaId, todasObras]
   );
 

@@ -438,7 +438,7 @@ async function importar(empresaId, { buffer, arquivo }, usuarioId, { aplicar = f
   const nomes = async () => {
     const ids = (k) => [...new Set(mudancas.map((m) => m[k]))];
     const [cs, ns] = await Promise.all([
-      pool.query('SELECT sienge_id, name FROM centros_custo_sienge WHERE empresa_id = $1 AND sienge_id = ANY($2::int[])', [empresaId, ids('centro_id')]),
+      pool.query("SELECT sienge_id, COALESCE(NULLIF(TRIM(apelido), ''), name) AS name FROM centros_custo_sienge WHERE empresa_id = $1 AND sienge_id = ANY($2::int[])", [empresaId, ids('centro_id')]),
       pool.query('SELECT sienge_id, name FROM planos_financeiros_sienge WHERE empresa_id = $1 AND sienge_id = ANY($2::int[])', [empresaId, ids('sienge_id')]),
     ]);
     const c = new Map(cs.rows.map((r) => [r.sienge_id, r.name]));

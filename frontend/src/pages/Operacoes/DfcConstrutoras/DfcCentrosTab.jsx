@@ -7,6 +7,7 @@ import {
   listProjetosPrevisionDfc,
   updateCentroCustoDfc,
 } from '../../../api/dfcCentros.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 
 const NATUREZAS = [
   { value: 'OBRA', label: 'Obra' },
@@ -207,9 +208,9 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 text-xs tabular-nums text-gray-400">{centro.sienge_id}</span>
+                  {/* Com apelido, mostra o apelido; o nome original do Sienge fica no balão (pedido do usuário). */}
                   <span className="min-w-0 truncate text-xs font-medium text-gray-800" title={centro.name}>
-                    {centro.name}
-                    {centro.apelido && <span className="font-normal text-gray-400"> · {centro.apelido}</span>}
+                    {nomeCentro(centro)}
                   </span>
                   {centro.status !== 'ATIVO' && (
                     <span className="shrink-0 rounded bg-gray-100 px-1.5 py-px text-[10px] font-medium text-gray-500">

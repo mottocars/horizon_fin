@@ -36,10 +36,10 @@ function num(v) {
 //                         o mesmo mês que a Projeção CEF usa (projecaoCef.motor.calcularUnidades).
 async function repasses(empresaId) {
   const { rows: centros } = await pool.query(
-    `SELECT sienge_id, name, codigo_contrato_caixa AS contrato
+    `SELECT sienge_id, COALESCE(NULLIF(TRIM(apelido), ''), name) AS name, codigo_contrato_caixa AS contrato
        FROM centros_custo_sienge
       WHERE empresa_id = $1 AND COALESCE(codigo_contrato_caixa, '') <> ''
-      ORDER BY name ASC`,
+      ORDER BY 2 ASC`,
     [empresaId]
   );
   const contratos = centros.map((c) => c.contrato);

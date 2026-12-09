@@ -71,7 +71,7 @@ function filtroCentros(alias, indice) {
 }
 
 async function nomesCentros(empresaId) {
-  const { rows } = await pool.query('SELECT sienge_id, name, codigo_contrato_caixa FROM centros_custo_sienge WHERE empresa_id = $1', [
+  const { rows } = await pool.query("SELECT sienge_id, COALESCE(NULLIF(TRIM(apelido), ''), name) AS name, codigo_contrato_caixa FROM centros_custo_sienge WHERE empresa_id = $1", [
     empresaId,
   ]);
   return new Map(rows.map((r) => [r.sienge_id, r]));

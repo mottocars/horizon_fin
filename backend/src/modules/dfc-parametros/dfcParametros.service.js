@@ -109,7 +109,7 @@ async function fonteFixos(empresaId, siengeId, db = pool) {
 // `numero_unidades` do cadastro do centro serve de sugestão no primeiro preenchimento.
 async function listCentros(empresaId) {
   const { rows } = await pool.query(
-    `SELECT c.sienge_id, c.name, c.numero_unidades,
+    `SELECT c.sienge_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, c.numero_unidades,
             v.versao AS versao_vigente, v.criado_em AS versao_criada_em
        FROM centros_custo_sienge c
        LEFT JOIN LATERAL (

@@ -365,12 +365,12 @@ async function dePara(empresaId, { de, para }, { transferir = false, centroId = 
 // Centros que têm plano PRÓPRIO (os que seguem um agrupador ficam em listGrupos).
 async function listVersoes(empresaId) {
   const { rows } = await pool.query(
-    `SELECT v.centro_id, c.name, v.criado_em, u.nome AS criado_por
+    `SELECT v.centro_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, v.criado_em, u.nome AS criado_por
        FROM dfc_plano_contas_versoes v
        JOIN centros_custo_sienge c ON c.empresa_id = v.empresa_id AND c.sienge_id = v.centro_id
        LEFT JOIN usuarios u ON u.id = v.usuario_id
       WHERE v.empresa_id = $1 AND v.grupo_id IS NULL
-      ORDER BY c.name ASC`,
+      ORDER BY 2 ASC`,
     [empresaId]
   );
   return rows;
@@ -416,8 +416,8 @@ async function listTodas(empresaId) {
 async function listGrupos(empresaId) {
   const { rows } = await pool.query(
     `SELECT g.id, g.nome, g.criado_em, u.nome AS criado_por,
-            COALESCE(json_agg(json_build_object('centro_id', c.sienge_id, 'name', c.name, 'projeta_dfc', c.projeta_dfc)
-                              ORDER BY c.name) FILTER (WHERE c.sienge_id IS NOT NULL), '[]') AS centros
+            COALESCE(json_agg(json_build_object('centro_id', c.sienge_id, 'name', COALESCE(NULLIF(TRIM(c.apelido), ''), c.name), 'projeta_dfc', c.projeta_dfc)
+                              ORDER BY COALESCE(NULLIF(TRIM(c.apelido), ''), c.name)) FILTER (WHERE c.sienge_id IS NOT NULL), '[]') AS centros
        FROM dfc_plano_contas_grupos g
        LEFT JOIN usuarios u ON u.id = g.usuario_id
        LEFT JOIN dfc_plano_contas_versoes v ON v.empresa_id = g.empresa_id AND v.grupo_id = g.id
@@ -442,7 +442,7 @@ async function validarCentros(db, empresaId, centros, grupoId = null) {
   const faltando = centros.filter((id) => !achados.has(id));
   if (faltando.length) throw erro(404, `Centro de custo não encontrado nesta empresa: ${faltando.join(', ')}.`);
   const { rows: ocupados } = await db.query(
-    `SELECT c.name, g.nome AS grupo FROM dfc_plano_contas_versoes v
+    `SELECT COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, g.nome AS grupo FROM dfc_plano_contas_versoes v
        JOIN centros_custo_sienge c ON c.empresa_id = v.empresa_id AND c.sienge_id = v.centro_id
        LEFT JOIN dfc_plano_contas_grupos g ON g.empresa_id = v.empresa_id AND g.id = v.grupo_id
       WHERE v.empresa_id = $1 AND v.centro_id = ANY($2::int[]) AND v.grupo_id IS DISTINCT FROM $3::int`,
@@ -563,21 +563,21 @@ async function resumo(empresaId) {
   const contagem = 'count(d.mascara_id)::int AS com_mascara, count(d.origem_projecao)::int AS com_origem, MAX(d.atualizado_em) AS atualizado_em';
   const { rows: g } = await pool.query(`SELECT ${contagem} FROM dfc_plano_contas d WHERE d.empresa_id = $1`, [empresaId]);
   const { rows: seguem } = await pool.query(
-    `SELECT c.sienge_id AS centro_id, c.name FROM centros_custo_sienge c
+    `SELECT c.sienge_id AS centro_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name FROM centros_custo_sienge c
       WHERE c.empresa_id = $1 AND c.projeta_dfc
         AND NOT EXISTS (SELECT 1 FROM dfc_plano_contas_versoes v WHERE v.empresa_id = c.empresa_id AND v.centro_id = c.sienge_id)
-      ORDER BY c.name`,
+      ORDER BY 2`,
     [empresaId]
   );
   const { rows: versoes } = await pool.query(
-    `SELECT v.centro_id, c.name, c.natureza, v.criado_em, u.nome AS criado_por, ${contagem}
+    `SELECT v.centro_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, c.natureza, v.criado_em, u.nome AS criado_por, ${contagem}
        FROM dfc_plano_contas_versoes v
        JOIN centros_custo_sienge c ON c.empresa_id = v.empresa_id AND c.sienge_id = v.centro_id
        LEFT JOIN usuarios u ON u.id = v.usuario_id
        LEFT JOIN dfc_plano_contas_centro d ON d.empresa_id = v.empresa_id AND d.centro_id = v.centro_id
       WHERE v.empresa_id = $1 AND v.grupo_id IS NULL
-      GROUP BY v.centro_id, c.name, c.natureza, v.criado_em, u.nome
-      ORDER BY c.name ASC`,
+      GROUP BY v.centro_id, c.name, c.apelido, c.natureza, v.criado_em, u.nome
+      ORDER BY 2 ASC`,
     [empresaId]
   );
   const [grupos, { rows: contas }] = await Promise.all([

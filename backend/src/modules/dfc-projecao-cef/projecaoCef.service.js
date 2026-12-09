@@ -67,13 +67,13 @@ async function versaoVigente(empresaId, siengeId) {
 // precisa de Código Contrato Caixa e de uma versão dos Parâmetros.
 async function elegiveis(empresaId) {
   const { rows } = await pool.query(
-    `SELECT c.sienge_id, c.name, c.codigo_contrato_caixa AS contrato,
+    `SELECT c.sienge_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, c.codigo_contrato_caixa AS contrato,
             (SELECT MAX(versao) FROM dfc_parametros_versoes p WHERE p.empresa_id = c.empresa_id AND p.sienge_id = c.sienge_id) AS versao,
             e.atualizado_em, e.versao_parametros
        FROM centros_custo_sienge c
        LEFT JOIN dfc_projecao_cef_execucao e ON e.empresa_id = c.empresa_id AND e.sienge_id = c.sienge_id
       WHERE c.empresa_id = $1 AND c.natureza = 'OBRA' AND c.projeta_dfc
-      ORDER BY c.name ASC`,
+      ORDER BY 2 ASC`,
     [empresaId]
   );
   return rows.map((r) => ({
@@ -168,7 +168,7 @@ function parametrosMotor(versao) {
 // gravada (o que o Orçamento usa). null = obra sem Projeção CEF atualizada ou sem Código Contrato Caixa.
 async function rastrear(empresaId, centroId) {
   const { rows } = await pool.query(
-    `SELECT c.sienge_id, c.name, c.codigo_contrato_caixa AS contrato,
+    `SELECT c.sienge_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name, c.codigo_contrato_caixa AS contrato,
             e.versao_parametros, e.unidades, e.atualizado_em, u.nome AS usuario
        FROM centros_custo_sienge c
        LEFT JOIN dfc_projecao_cef_execucao e ON e.empresa_id = c.empresa_id AND e.sienge_id = c.sienge_id
@@ -304,7 +304,7 @@ async function orcamento(empresaId) {
     [empresaId, Object.keys(SAIDAS)]
   );
   const { rows: versoes } = await pool.query(
-    `SELECT v.centro_id, c.name FROM dfc_plano_contas_versoes v
+    `SELECT v.centro_id, COALESCE(NULLIF(TRIM(c.apelido), ''), c.name) AS name FROM dfc_plano_contas_versoes v
        JOIN centros_custo_sienge c ON c.empresa_id = v.empresa_id AND c.sienge_id = v.centro_id
       WHERE v.empresa_id = $1`,
     [empresaId]

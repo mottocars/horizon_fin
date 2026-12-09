@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Check, HandCoins, Minus, Plus, Trash2, X } from 'lucide-react';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 import { listDividaPjCentro, listDividaPjVigentes, removerDividaPj, salvarDividaPj } from '../../../api/dfcDividaPj.api';
 import { useConfirm } from '../../../confirm/ConfirmContext';
 
@@ -280,7 +281,11 @@ export default function DfcDividaPjTab({ empresaId, search = '' }) {
 
   const termo = search.trim().toLowerCase();
   const centrosFiltrados = (centros || []).filter(
-    (c) => !termo || c.name.toLowerCase().includes(termo) || String(c.sienge_id).includes(termo)
+    (c) =>
+      !termo ||
+      c.name.toLowerCase().includes(termo) ||
+      (c.apelido || '').toLowerCase().includes(termo) ||
+      String(c.sienge_id).includes(termo)
   );
   const semCentros = !carregando && centrosFiltrados.length === 0;
   // Totalizador (pedido do usuário): a soma do que a coluna mostra — o valor vigente (mês mais recente) de cada
@@ -343,7 +348,7 @@ export default function DfcDividaPjTab({ empresaId, search = '' }) {
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-semibold text-gray-900" title={`${centro.sienge_id} - ${centro.name}`}>
-                            {centro.name}
+                            {nomeCentro(centro)}
                           </span>
                           <span className="block truncate text-[10px] text-gray-400">
                             {vigente ? `Vigente em ${mesAno(vigente.mes)}` : 'Sem dívida cadastrada'}

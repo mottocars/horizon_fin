@@ -4,6 +4,7 @@ import Modal from '../../../components/Modal';
 import Button from '../../../components/Button';
 import SearchableSelect from '../../../components/SearchableSelect';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 import { criarGrupoPlanoDfc, editarGrupoPlanoDfc } from '../../../api/dfcPlanoContas.api';
 
 // Plano agrupador da aba Plano Contas (pedido de 01/12/2026): um plano com nome (ex.: "Administrativo") seguido
@@ -38,7 +39,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
         setCentros(
           lista
             .filter((c) => deste.has(c.sienge_id) || (c.projeta_dfc && !ocupados.has(c.sienge_id)))
-            .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+            .sort((a, b) => nomeCentro(a).localeCompare(nomeCentro(b), 'pt-BR'))
         )
       )
       .catch(() => setCentros([]));
@@ -46,7 +47,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
 
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return termo ? centros.filter((c) => `${c.sienge_id} ${c.name}`.toLowerCase().includes(termo)) : centros;
+    return termo ? centros.filter((c) => `${c.sienge_id} ${c.name} ${c.apelido || ''}`.toLowerCase().includes(termo)) : centros;
   }, [centros, busca]);
   const marcadosSet = useMemo(() => new Set(marcados), [marcados]);
   const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((c) => marcadosSet.has(c.sienge_id));
@@ -152,7 +153,7 @@ export default function GrupoPlanoModal({ open, onClose, empresaId, grupo = null
                       className="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100"
                     />
                     <span className="w-14 shrink-0 tabular-nums text-xs text-gray-400">{c.sienge_id}</span>
-                    <span className="truncate">{c.name}</span>
+                    <span className="truncate" title={c.name}>{nomeCentro(c)}</span>
                   </label>
                 ))
               )}

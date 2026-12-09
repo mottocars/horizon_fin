@@ -42,6 +42,7 @@ import SearchableSelect from '../../../components/SearchableSelect';
 import { listEmpresas } from '../../../api/empresas.api';
 import { listCentrosDfc, listVersoesParametrosDfc } from '../../../api/dfcParametros.api';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 import { gerarPlano } from '../../../api/planosFinanceirosSienge.api';
 import {
   excluirGrupoPlanoDfc,
@@ -466,8 +467,8 @@ function DfcConstrutorasConteudo() {
         setCentrosFluxoOpcoes(
           lista
             .filter((c) => c.projeta_dfc)
-            .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-            .map((c) => ({ value: c.sienge_id, label: c.name }))
+            .sort((a, b) => nomeCentro(a).localeCompare(nomeCentro(b), 'pt-BR'))
+            .map((c) => ({ value: c.sienge_id, label: nomeCentro(c) }))
         )
       )
       .catch(() => setCentrosFluxoOpcoes([]));

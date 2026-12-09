@@ -24,6 +24,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { listCentrosCustoDfc } from '../../../api/dfcCentros.api';
+import { nomeCentro } from '../../../utils/centroCusto';
 import { listDfcMascaras, listTiposParcelaDfc } from '../../../api/dfcMascaras.api';
 import { listContas } from '../../../api/planosFinanceirosSienge.api';
 import { listTodasClassificacoesPlanoDfc } from '../../../api/dfcPlanoContas.api';
@@ -536,7 +537,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
             (!filtroCentros || filtroCentros.has(Number(c.sienge_id))) &&
             (!filtroOrigens || (porCentro[c.sienge_id] || global).estrutura.length > 0)
         )
-        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+        .sort((a, b) => nomeCentro(a).localeCompare(nomeCentro(b), 'pt-BR')),
       planoGlobal: global,
       planosCentro: porCentro,
     };
@@ -713,7 +714,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
       centroId: centro.sienge_id,
       contaId: conta.sienge_id,
       tipoParcela: conta.tipoParcela || '',
-      centroNome: centro.name,
+      centroNome: nomeCentro(centro),
       contaRotulo: `${codigoFormatado(conta)} ${conta.name}${conta.tipoParcela ? ` · ${rotuloTipo(conta)}` : ''}`,
       mes,
       valor: valorVersao(centro.sienge_id, idValor(conta), mes),
@@ -1190,7 +1191,7 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                       {linhaGrupo({
                         chave: chaveCentro,
                         nivel: 0,
-                        rotulo: `${centro.name}${propria ? ' · plano próprio' : ''}`,
+                        rotulo: `${nomeCentro(centro)}${propria ? ' · plano próprio' : ''}`,
                         podeAbrir: estrutura.length > 0,
                         destaque: true,
                         valorMes: (m) => somaContas(centro.sienge_id, todasContas, m),
