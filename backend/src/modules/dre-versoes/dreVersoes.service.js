@@ -135,18 +135,21 @@ async function garantirInicial(empresaId) {
 
 // --------------------------------------------------------------------------------------- contexto
 
-// `pedido`: 'atual' (a aberta; sem ela, a última salva), 'publicada' (a última salva) ou o número.
+// `pedido`: 'atual' (a aberta; sem ela, a última salva — aprovada ou não), 'publicada' (a última aprovada) ou o
+// número. Pedido do usuário (09/12/2026): Operações › DRE Gerencial é onde a DRE é gerada/simulada e mostra a
+// última salva mesmo aguardando aprovação; só o dashboard (e MCP, Excel do dashboard) fica com a aprovada —
+// como a DFC (dfcVersoes.service). Antes a 'atual' sem versão aberta caía na publicada.
 async function resolver(empresaId, pedido = 'atual') {
   await garantirInicial(empresaId);
   const vs = await versoesDa(empresaId);
   const aberta = vs.find((v) => v.status === 'ABERTA');
-  const publicada = publicadaDe(vs);
+  const ultimaSalva = vs.find((v) => v.status === 'FECHADA');
   let v;
   if (typeof pedido === 'number') {
     v = vs.find((x) => x.numero === pedido);
     if (!v) throw erro(404, `Versão ${pedido} não encontrada (ficam guardadas só as ${LIMITE} últimas).`);
-  } else if (pedido === 'publicada') v = publicada;
-  else v = aberta || publicada;
+  } else if (pedido === 'publicada') v = publicadaDe(vs);
+  else v = aberta || ultimaSalva;
   return contextoDa(empresaId, v);
 }
 
