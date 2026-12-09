@@ -299,6 +299,30 @@ async function montarLista(empresaId, limite = null) {
     fracao_ideal: num(u?.ideal_fraction),
   });
 
+  // Revenda com data retroativa (pedido do usuário, 09/12/2026 — 708 do TOSTES LINE: contrato novo assinado em
+  // 16/11, mas emitido em 02/12, no dia do cancelamento do anterior): a unidade só pode estar vendida uma vez, então
+  // a revenda só existe quando a unidade é liberada — a data dela é a mais tarde entre a assinatura e o
+  // cancelamento do contrato anterior da mesma unidade que ainda estava ativo nela. Sem isso a DRE "conhecia" no
+  // mês de corte uma venda que só aconteceu depois (fração e receita em dobro). Contrato anterior sem data de
+  // cancelamento não mexe em nada (é dado a acertar no Sienge).
+  const porUnidade = new Map();
+  contratos.forEach((k) => {
+    if (k.unit_id === null || !k.contract_date) return;
+    if (!porUnidade.has(k.unit_id)) porUnidade.set(k.unit_id, []);
+    porUnidade.get(k.unit_id).push({ id: k.contrato_id, assinatura: k.contract_date, cancelamento: k.cancellation_date });
+  });
+  contratos.forEach((k) => {
+    if (k.unit_id === null || !k.contract_date) return;
+    const liberada = porUnidade
+      .get(k.unit_id)
+      .filter((y) => y.id !== k.contrato_id && y.assinatura <= k.contract_date && y.cancelamento && y.cancelamento > k.contract_date)
+      .reduce((max, y) => (y.cancelamento > max ? y.cancelamento : max), k.contract_date);
+    if (liberada !== k.contract_date) {
+      k.assinado_em = k.contract_date;
+      k.contract_date = liberada;
+    }
+  });
+
   // Contratos → Vendidas (todos) e Distratadas (cancelados); ticket médio das vendas ativas.
   const ticket = new Map(); // `${centro}|${tipo}` -> { soma, n }
   const ocupadaNoLimite = new Set(); // unidades com venda ativa no limite
@@ -312,7 +336,13 @@ async function montarLista(empresaId, limite = null) {
       ? Boolean(k.cancellation_date && k.cancellation_date <= limite)
       : k.situation === 'Cancelado' || Boolean(k.cancellation_date);
     if (!cancelado) ocupadaNoLimite.add(k.unit_id);
-    const contrato = { id: k.contrato_id, numero: k.number, cancelado, motivo: k.cancellation_reason || null };
+    const contrato = {
+      id: k.contrato_id,
+      numero: k.number,
+      cancelado,
+      motivo: k.cancellation_reason || null,
+      ...(k.assinado_em ? { assinado_em: k.assinado_em } : {}),
+    };
     c.clusters.vendidas.push({ ...base(u, k.unit_name), chave: `v${k.contrato_id}-${k.unit_id}`, data: k.contract_date, valor, participacao, contrato });
     if (cancelado) {
       const receita = k.recebido === null ? null : Number(k.recebido) * participacao;
