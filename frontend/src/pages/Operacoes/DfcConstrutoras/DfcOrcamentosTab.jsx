@@ -731,74 +731,111 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
     setMenu({ x: e.clientX, y: e.clientY, opcoes });
   }
 
-  // Soma de várias contas num mês (null quando nenhuma tem valor) — da grade ou, com `fonte`, da versão.
-  function somaContas(sid, contas, mes, fonte = valorConta) {
-    let total = null;
-    contas.forEach((c) => {
-      const v = fonte(sid, idValor(c), mes);
-      if (v !== null) total = (total || 0) + v;
-    });
-    return total === null ? null : Math.round(total * 100) / 100;
-  }
-
   function alternar(chave) {
     setAbertos((atual) => (atual.includes(chave) ? atual.filter((v) => v !== chave) : [...atual, chave]));
   }
 
-  // Largura de cada mês: o bastante pro maior valor da coluna, em qualquer nível (aberto ou não —
-  // assim a coluna não pula ao abrir o drilldown), nunca menos que LARGURA_MES.
-  const largurasMes = useMemo(() => {
-    const soma = (sid, contas, mes) => {
-      let total = null;
-      contas.forEach((c) => {
-        const v = valorConta(sid, idValor(c), mes);
-        if (v !== null) total = (total || 0) + v;
-      });
-      return total === null ? null : Math.round(total * 100) / 100;
+  // Somas da grade numa passada só (cada conta × mês é lida UMA vez): o total de cada centro, máscara 1 e máscara 2
+  // por mês (`somas`, chave 'sid' / 'sid|n1' / 'sid|n1|n2' -> valor por índice do mês, null sem valor) e as larguras.
+  // Largura de cada mês: o bastante pro maior valor da coluna, em qualquer nível (aberto ou não — assim a coluna não
+  // pula ao abrir o drilldown), nunca menos que LARGURA_MES; a da coluna Total, o bastante pro maior total do período.
+  // Antes eram dois laços que liam cada valor ~8 vezes e mediam o texto de todos — com período longo (ou o ano no meio
+  // da digitação, 0002…) o navegador travava. Mede só o maior positivo e o mais negativo (os textos mais largos).
+  const { somas, indiceMes, largurasMes, larguraTotal } = useMemo(() => {
+    const n = meses.length;
+    const mapa = new Map();
+    const maxPos = new Array(n).fill(0);
+    const minNeg = new Array(n).fill(0);
+    let totalPos = 0;
+    let totalNeg = 0;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    // Valores (por mês) de uma linha: entram nas larguras dos meses e no total da linha.
+    const considerar = (valores) => {
+      let t = 0;
+      for (let i = 0; i < n; i += 1) {
+        const v = valores[i];
+        if (v === null) continue;
+        t += v;
+        if (v > maxPos[i]) maxPos[i] = v;
+        else if (v < minNeg[i]) minNeg[i] = v;
+      }
+      t = r2(t);
+      if (t > totalPos) totalPos = t;
+      else if (t < totalNeg) totalNeg = t;
     };
-    return meses.map((m) => {
-      let maior = 0;
-      const considerar = (v) => {
-        if (v !== null && v !== 0) maior = Math.max(maior, larguraTexto(dinheiro(v)));
-      };
-      centros.forEach((centro) => {
-        const sid = centro.sienge_id;
-        const { estrutura, todasContas } = planosCentro[sid] || planoGlobal;
-        considerar(soma(sid, todasContas, m));
-        estrutura.forEach((n1) => {
-          considerar(soma(sid, n1.contas, m));
-          n1.filhos.forEach((n2) => {
-            considerar(soma(sid, n2.contas, m));
-            n2.contas.forEach((c) => considerar(valorConta(sid, idValor(c), m)));
+    const acumular = (alvo, valores) => {
+      for (let i = 0; i < n; i += 1) if (valores[i] !== null) alvo[i] = (alvo[i] ?? 0) + valores[i];
+    };
+    const fechar = (valores) => valores.map((v) => (v === null ? null : r2(v)));
+    centros.forEach((centro) => {
+      const sid = centro.sienge_id;
+      const { estrutura } = planosCentro[sid] || planoGlobal;
+      const doCentro = new Array(n).fill(null);
+      estrutura.forEach((n1) => {
+        const doN1 = new Array(n).fill(null);
+        n1.filhos.forEach((n2) => {
+          const doN2 = new Array(n).fill(null);
+          n2.contas.forEach((c) => {
+            const id = idValor(c);
+            const valores = meses.map((m) => valorConta(sid, id, m));
+            considerar(valores);
+            acumular(doN2, valores);
           });
+          const s2 = fechar(doN2);
+          mapa.set(`${sid}|${n1.chave}|${n2.chave}`, s2);
+          considerar(s2);
+          acumular(doN1, doN2);
+        });
+        const s1 = fechar(doN1);
+        mapa.set(`${sid}|${n1.chave}`, s1);
+        considerar(s1);
+        acumular(doCentro, doN1);
+      });
+      const sc = fechar(doCentro);
+      mapa.set(String(sid), sc);
+      considerar(sc);
+    });
+    // Algarismos da grade têm largura fixa (tabular-nums): mede com '0' no lugar de cada um — o maior valor em módulo
+    // é o texto mais comprido.
+    const textoMedida = (v) => dinheiro(v).replace(/\d/g, '0');
+    const largura = (pos, neg) =>
+      Math.max(pos ? larguraTexto(textoMedida(pos)) : 0, neg ? larguraTexto(textoMedida(neg)) : 0);
+    return {
+      somas: mapa,
+      indiceMes: Object.fromEntries(meses.map((m, i) => [m, i])),
+      largurasMes: meses.map((_, i) => Math.max(LARGURA_MES, Math.ceil(largura(maxPos[i], minNeg[i])) + FOLGA_MES)),
+      larguraTotal: Math.max(LARGURA_TOTAL_MIN, Math.ceil(largura(totalPos, totalNeg)) + FOLGA_MES),
+    };
+  }, [meses, centros, planosCentro, planoGlobal, valorConta]);
+  // Na nova versão, as mesmas somas da versão salva (o laranja do que muda) — também numa passada só.
+  const somasVersao = useMemo(() => {
+    const mapa = new Map();
+    if (!(previa && temVersao)) return mapa;
+    const n = meses.length;
+    const somar = (contas, sid) => {
+      const t = new Array(n).fill(null);
+      contas.forEach((c) => {
+        const id = idValor(c);
+        meses.forEach((m, i) => {
+          const v = valorVersao(sid, id, m);
+          if (v !== null) t[i] = (t[i] ?? 0) + v;
         });
       });
-      return Math.max(LARGURA_MES, Math.ceil(maior) + FOLGA_MES);
-    });
-  }, [meses, centros, planosCentro, planoGlobal, valorConta]);
-
-  // Largura da coluna Total: o bastante pro maior total do período, em qualquer nível.
-  const larguraTotal = useMemo(() => {
-    let maior = 0;
-    const considerar = (contas, sid) => {
-      let t = 0;
-      meses.forEach((m) => contas.forEach((c) => (t += valorConta(sid, idValor(c), m) || 0)));
-      if (t) maior = Math.max(maior, larguraTexto(dinheiro(Math.round(t * 100) / 100)));
+      return t.map((v) => (v === null ? null : Math.round(v * 100) / 100));
     };
     centros.forEach((centro) => {
       const sid = centro.sienge_id;
       const { estrutura, todasContas } = planosCentro[sid] || planoGlobal;
-      considerar(todasContas, sid);
+      mapa.set(String(sid), somar(todasContas, sid));
       estrutura.forEach((n1) => {
-        considerar(n1.contas, sid);
-        n1.filhos.forEach((n2) => {
-          considerar(n2.contas, sid);
-          n2.contas.forEach((c) => considerar([c], sid));
-        });
+        mapa.set(`${sid}|${n1.chave}`, somar(n1.contas, sid));
+        n1.filhos.forEach((n2) => mapa.set(`${sid}|${n1.chave}|${n2.chave}`, somar(n2.contas, sid)));
       });
     });
-    return Math.max(LARGURA_TOTAL_MIN, Math.ceil(maior) + FOLGA_MES);
-  }, [meses, centros, planosCentro, planoGlobal, valorConta]);
+    return mapa;
+  }, [previa, temVersao, meses, centros, planosCentro, planoGlobal, valorVersao]);
+  // Soma da linha (centro / máscara 1 / máscara 2) no mês, já calculada acima (`versao`: a da versão salva).
+  const somaGrade = (chave, versao = false) => (m) => (versao ? somasVersao : somas).get(chave)?.[indiceMes[m]] ?? null;
 
   const replicandoRef = useRef(null);
   replicandoRef.current = replicando;
@@ -1194,8 +1231,8 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                         rotulo: `${nomeCentro(centro)}${propria ? ' · plano próprio' : ''}`,
                         podeAbrir: estrutura.length > 0,
                         destaque: true,
-                        valorMes: (m) => somaContas(centro.sienge_id, todasContas, m),
-                        valorMesVersao: (m) => somaContas(centro.sienge_id, todasContas, m, valorVersao),
+                        valorMes: somaGrade(String(centro.sienge_id)),
+                        valorMesVersao: somaGrade(String(centro.sienge_id), true),
                         dica: execucaoPorCentro[centro.sienge_id]
                           ? `Projeção CEF atualizada em ${new Date(execucaoPorCentro[centro.sienge_id].atualizado_em).toLocaleString('pt-BR')} (Parâmetros v${execucaoPorCentro[centro.sienge_id].versao_parametros})`
                           : undefined,
@@ -1213,8 +1250,8 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                 podeAbrir: n1.filhos.length > 0,
                                 destaque: true,
                                 cinza: n1.semMascara,
-                                valorMes: (m) => somaContas(centro.sienge_id, n1.contas, m),
-                                valorMesVersao: (m) => somaContas(centro.sienge_id, n1.contas, m, valorVersao),
+                                valorMes: somaGrade(`${centro.sienge_id}|${n1.chave}`),
+                                valorMesVersao: somaGrade(`${centro.sienge_id}|${n1.chave}`, true),
                               })}
                               {abertos.includes(chaveN1) &&
                                 n1.filhos.map((n2) => {
@@ -1228,8 +1265,8 @@ const DfcOrcamentosTab = forwardRef(function DfcOrcamentosTab(
                                         contagem: n2.contas.length,
                                         podeAbrir: n2.contas.length > 0,
                                         cinza: n1.semMascara,
-                                        valorMes: (m) => somaContas(centro.sienge_id, n2.contas, m),
-                                        valorMesVersao: (m) => somaContas(centro.sienge_id, n2.contas, m, valorVersao),
+                                        valorMes: somaGrade(`${centro.sienge_id}|${n1.chave}|${n2.chave}`),
+                                        valorMesVersao: somaGrade(`${centro.sienge_id}|${n1.chave}|${n2.chave}`, true),
                                       })}
                                       {abertos.includes(chaveN2) &&
                                         n2.contas.map((conta) => {

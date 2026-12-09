@@ -115,6 +115,42 @@ function formatarDataHora(data) {
   });
 }
 
+// Campo de data do período das abas Orçamentos/DFC. Ao digitar o ano, o navegador passa por 0002, 0020, 0202…
+// e cada valor desses montava a grade com até 240 meses — travava a tela. Aqui a data só chega a quem usa
+// (`onChange`) quando está completa (ano 1900–2199), meio segundo depois da última tecla ou ao sair do campo.
+const ANO_VALIDO = /^(19|20|21)\d{2}-\d{2}-\d{2}$/;
+function CampoDataPeriodo({ value, onChange, disabled }) {
+  const [rascunho, setRascunho] = useState(value);
+  const espera = useRef(null);
+  useEffect(() => setRascunho(value), [value]);
+  useEffect(() => () => clearTimeout(espera.current), []);
+  const aplicar = (v) => {
+    clearTimeout(espera.current);
+    if (ANO_VALIDO.test(v) && v !== value) onChange(v);
+  };
+  return (
+    <input
+      type="date"
+      value={rascunho}
+      onChange={(e) => {
+        const v = e.target.value;
+        setRascunho(v);
+        clearTimeout(espera.current);
+        if (ANO_VALIDO.test(v)) espera.current = setTimeout(() => aplicar(v), 500);
+      }}
+      onBlur={(e) => {
+        if (ANO_VALIDO.test(e.target.value)) aplicar(e.target.value);
+        else setRascunho(value); // incompleta/inválida: volta à data que está valendo
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') aplicar(e.currentTarget.value);
+      }}
+      disabled={disabled}
+      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:bg-gray-50 disabled:text-gray-400"
+    />
+  );
+}
+
 // Empresa e aba vivem na URL (não em useState local) — mesmo motivo de DreGerencialPage.jsx:
 // o "Voltar" do navegador devolve o usuário pro mesmo lugar, com a mesma empresa e a mesma aba.
 // Versões da DFC: `?versao=N` na URL é o "Visualizar" da aba Versões — a tela inteira como era naquela versão (o
@@ -752,23 +788,11 @@ function DfcConstrutorasConteudo() {
               <>
                 <div className="sm:w-36">
                   <label className="mb-1 block text-sm font-medium text-gray-700">Data início</label>
-                  <input
-                    type="date"
-                    value={inicioOrcamento}
-                    onChange={(e) => setInicioOrcamento(e.target.value)}
-                    disabled={!empresaId}
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:bg-gray-50 disabled:text-gray-400"
-                  />
+                  <CampoDataPeriodo value={inicioOrcamento} onChange={setInicioOrcamento} disabled={!empresaId} />
                 </div>
                 <div className="sm:w-36">
                   <label className="mb-1 block text-sm font-medium text-gray-700">Data fim</label>
-                  <input
-                    type="date"
-                    value={fimOrcamento}
-                    onChange={(e) => setFimOrcamento(e.target.value)}
-                    disabled={!empresaId}
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:bg-gray-50 disabled:text-gray-400"
-                  />
+                  <CampoDataPeriodo value={fimOrcamento} onChange={setFimOrcamento} disabled={!empresaId} />
                 </div>
                 {(abaAtiva === 'dfc' || abaAtiva === 'orcamentos') && (
                   <div className="sm:min-w-56 sm:max-w-xs sm:flex-1">
