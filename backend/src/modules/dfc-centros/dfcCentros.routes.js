@@ -14,6 +14,13 @@ router.param('empresaId', contextoDfc('centros-custos'));
 router.get('/:empresaId', controller.list);
 router.get('/:empresaId/contratos-caixa', controller.listContratosCaixa);
 router.get('/:empresaId/projetos-prevision', controller.listProjetosPrevision);
+// Agrupadores (pedido de 09/12/2026 — dfc-agrupadores) e as escolhas da janela do plano agrupador.
+router.get('/:empresaId/agrupadores', controller.listAgrupadores);
+router.get('/:empresaId/unidades', controller.unidades);
+router.post('/:empresaId/agrupadores', controller.criarAgrupador);
+router.put('/:empresaId/agrupadores/:agrupadorId', controller.atualizarAgrupador);
+router.delete('/:empresaId/agrupadores/:agrupadorId', controller.excluirAgrupador);
+router.put('/:empresaId/:siengeId/agrupador', controller.moverCentro);
 router.put('/:empresaId/:siengeId', controller.update);
 
 module.exports = router;

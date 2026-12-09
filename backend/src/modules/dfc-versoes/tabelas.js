@@ -13,6 +13,9 @@ const contaExiste = 'EXISTS (SELECT 1 FROM public.planos_financeiros_sienge p WH
 // condição extra pra reinserir uma linha (a linha da cópia `s` só volta se o que ela referencia ainda existir).
 const CONFIG = [
   { tabela: 'dfc_mascaras', filtro: daEmpresa, restaura: true, pk: ['id'] },
+  // Agrupadores da aba Centros Custos (dfc-agrupadores — pedido de 09/12/2026): o agrupador antes dos centros dele.
+  { tabela: 'dfc_agrupadores', filtro: daEmpresa, restaura: true, pk: ['id'] },
+  { tabela: 'dfc_agrupadores_centros', filtro: daEmpresa, restaura: true, pk: ['empresa_id', 'centro_id'], existe: centroExiste('centro_id') },
   { tabela: 'dfc_plano_contas', filtro: daEmpresa, restaura: true, pk: ['empresa_id', 'sienge_id'], existe: contaExiste },
   // Planos agrupadores (vários centros num plano com nome — dfc-plano-contas): antes das versões dos centros,
   // que apontam pra eles (grupo_id).

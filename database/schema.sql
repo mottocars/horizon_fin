@@ -3908,6 +3908,28 @@ CREATE TABLE dfc_desembolso_fichas (
     PRIMARY KEY (empresa_id, sienge_id)
 );
 
+-- ─── Operações > DFC Construtoras > Centros Custos: AGRUPADORES (próprios da DFC) — ver database/migrations/2026-12-09-dfc-agrupadores.sql ───
+-- Um agrupador junta centros (ex.: EASY = EASY 1 + EASY 2). "Projeta DFC" é do agrupador (gravado também em
+-- centros_custo_sienge.projeta_dfc de cada centro dele). Na aba Plano Contas, os planos mostram os agrupadores.
+CREATE TABLE dfc_agrupadores (
+    id            SERIAL PRIMARY KEY,
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    nome          VARCHAR(120) NOT NULL,
+    projeta_dfc   BOOLEAN NOT NULL DEFAULT TRUE,
+    criado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_dfc_agrupadores_empresa ON dfc_agrupadores (empresa_id);
+
+CREATE TABLE dfc_agrupadores_centros (
+    empresa_id   INTEGER NOT NULL,
+    centro_id    INTEGER NOT NULL,
+    agrupador_id INTEGER NOT NULL REFERENCES dfc_agrupadores(id) ON DELETE CASCADE,
+    PRIMARY KEY (empresa_id, centro_id),
+    FOREIGN KEY (centro_id, empresa_id) REFERENCES centros_custo_sienge(sienge_id, empresa_id) ON DELETE CASCADE
+);
+CREATE INDEX idx_dfc_agrupadores_centros_agrupador ON dfc_agrupadores_centros (agrupador_id);
+
 -- ─── Operações > DFC Construtoras > Plano Contas: versão por centro de custo — ver database/migrations/2026-10-14-dfc-plano-contas-versoes.sql ───
 -- Planos agrupadores (ver database/migrations/2026-12-01-plano-contas-grupos.sql): um plano com nome seguido
 -- por vários centros. A classificação fica em dfc_plano_contas_grupo_contas e é replicada na versão de cada

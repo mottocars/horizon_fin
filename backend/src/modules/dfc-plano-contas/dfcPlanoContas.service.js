@@ -1,5 +1,6 @@
 const pool = require('../../config/db');
 const desembolso = require('../dfc-desembolso/desembolso.service');
+const agrupadores = require('../dfc-agrupadores/agrupadores.service');
 
 // Operações > DFC Construtoras > Plano Contas: plano Global + planos próprios por centro de custo + planos
 // agrupadores. Plano agrupador (database/migrations/2026-12-01-plano-contas-grupos.sql): um plano com nome
@@ -555,7 +556,11 @@ async function excluirGrupo(empresaId, grupoId) {
 // Resumo pros cards da aba Plano Contas: o Global, cada agrupador e cada plano próprio, com quantas contas
 // analíticas têm Máscara DFC / Origem Projeção e os centros que seguem cada um (`centros`: [{ centro_id, name
 // }]). No Global, os centros com "Projeta DFC" sem plano próprio nem agrupador (`centros_seguindo` = quantos).
+// `unidades`: os mesmos centros juntados pelos Agrupadores da aba Centros Custos (dfc-agrupadores, pedido de
+// 09/12/2026) — é o que a tela mostra.
 async function resumo(empresaId) {
+  const mapa = await agrupadores.mapaAgrupadores(empresaId);
+  const unidadesDe = (centros) => agrupadores.unidadesDe(centros, mapa);
   const { rows: tot } = await pool.query(
     "SELECT count(*)::int AS analiticas FROM planos_financeiros_sienge WHERE empresa_id = $1 AND tp_conta <> 'T'",
     [empresaId]
@@ -587,14 +592,18 @@ async function resumo(empresaId) {
   const porGrupo = new Map(contas.map((r) => [r.grupo_id, r]));
   return {
     analiticas: tot[0].analiticas,
-    global: { ...g[0], centros_seguindo: seguem.length, centros: seguem },
+    global: { ...g[0], centros_seguindo: seguem.length, centros: seguem, unidades: unidadesDe(seguem) },
     grupos: grupos.map((x) => ({
       ...x,
+      unidades: unidadesDe(x.centros),
       com_mascara: porGrupo.get(x.id)?.com_mascara || 0,
       com_origem: porGrupo.get(x.id)?.com_origem || 0,
       atualizado_em: porGrupo.get(x.id)?.atualizado_em || null,
     })),
-    versoes: versoes.map((v) => ({ ...v, centros: [{ centro_id: v.centro_id, name: v.name }] })),
+    versoes: versoes.map((v) => {
+      const centros = [{ centro_id: v.centro_id, name: v.name }];
+      return { ...v, centros, unidades: unidadesDe(centros) };
+    }),
   };
 }
 

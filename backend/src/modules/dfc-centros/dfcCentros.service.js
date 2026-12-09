@@ -1,9 +1,12 @@
 const pool = require('../../config/db');
 
-const COLUNAS = `sienge_id, name, apelido, status, natureza, projeta_dfc, codigo_contrato_caixa, codigo_prevision`;
+const COLUNAS = `sienge_id, name, apelido, status, natureza, projeta_dfc, codigo_contrato_caixa, codigo_prevision,
+  (SELECT ac.agrupador_id FROM dfc_agrupadores_centros ac
+    WHERE ac.empresa_id = centros_custo_sienge.empresa_id AND ac.centro_id = centros_custo_sienge.sienge_id) AS agrupador_id`;
 
 // Todos os centros de custo da empresa (ativos e inativos), na mesma ordem da listagem de
-// Cadastros > Centros de Custos (centros.service.js::listItens).
+// Cadastros > Centros de Custos (centros.service.js::listItens). `agrupador_id`: o agrupador da DFC em que o
+// centro está (dfc-agrupadores) ou null.
 async function list(empresaId) {
   const { rows } = await pool.query(
     `SELECT ${COLUNAS} FROM centros_custo_sienge WHERE empresa_id = $1 ORDER BY sienge_id::text ASC`,

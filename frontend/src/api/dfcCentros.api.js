@@ -19,3 +19,32 @@ export function updateCentroCustoDfc(empresaId, siengeId, { natureza, projeta_df
     .put(`/dfc-centros/${empresaId}/${siengeId}`, { natureza, projeta_dfc, codigo_contrato_caixa, codigo_prevision })
     .then((res) => res.data);
 }
+
+// Agrupadores da DFC (próprios da DFC, independentes dos da DRE): [{ id, nome, projeta_dfc, centros: [ids] }].
+export function listAgrupadoresDfc(empresaId) {
+  return http.get(`/dfc-centros/${empresaId}/agrupadores`).then((res) => res.data);
+}
+
+export function criarAgrupadorDfc(empresaId, nome) {
+  return http.post(`/dfc-centros/${empresaId}/agrupadores`, { nome }).then((res) => res.data);
+}
+
+// `patch`: { nome?, projeta_dfc? } — o Projeta DFC vale pra todos os centros dele.
+export function atualizarAgrupadorDfc(empresaId, agrupadorId, patch) {
+  return http.put(`/dfc-centros/${empresaId}/agrupadores/${agrupadorId}`, patch).then((res) => res.data);
+}
+
+export function excluirAgrupadorDfc(empresaId, agrupadorId) {
+  return http.delete(`/dfc-centros/${empresaId}/agrupadores/${agrupadorId}`).then((res) => res.data);
+}
+
+// Põe o centro no agrupador (null = tira). Devolve { centros, agrupadores }.
+export function moverCentroDfc(empresaId, siengeId, agrupadorId) {
+  return http.put(`/dfc-centros/${empresaId}/${siengeId}/agrupador`, { agrupador_id: agrupadorId }).then((res) => res.data);
+}
+
+// Escolhas da janela do plano agrupador (aba Plano Contas): cada agrupador e cada centro solto com Projeta DFC —
+// [{ chave, name, agrupador (nome ou null), centros: [ids], membros: [{ id, nome, rotulo }] }].
+export function listUnidadesDfc(empresaId) {
+  return http.get(`/dfc-centros/${empresaId}/unidades`).then((res) => res.data);
+}

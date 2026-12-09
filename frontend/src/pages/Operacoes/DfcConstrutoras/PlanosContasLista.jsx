@@ -16,8 +16,25 @@ function Barra({ valor, total, cor }) {
   );
 }
 
-// Etiquetas dos centros numa caixa de altura fixa (3 linhas): as que não cabem viram "+N centros" (passando o
-// mouse, a lista dos que ficaram de fora). Mede depois de desenhar e tira uma etiqueta por vez até caber.
+// Os centros aparecem juntados pelos Agrupadores da aba Centros Custos (pedido de 09/12/2026 — `unidades` do
+// resumo, dfc-agrupadores unidadesDe; como na DRE): o agrupador é uma etiqueta só (passando o mouse, os centros
+// dele); se só parte dele segue o plano, "NOME: centro" ou "NOME (2 de 4)".
+function itensDe(unidades) {
+  return unidades.map((u) => {
+    const nomes = u.centros.map((c) => `${c.centro_id} - ${c.name}`).join('\n');
+    if (!u.agrupador) return { centro_id: u.chave, name: u.nome, titulo: nomes, agrupador: false };
+    const parte = u.centros.length < u.total;
+    return {
+      centro_id: u.chave,
+      name: !parte ? u.nome : u.centros.length === 1 ? `${u.nome}: ${u.centros[0].name}` : `${u.nome} (${u.centros.length} de ${u.total})`,
+      titulo: `Agrupador ${u.nome} — ${u.centros.length} de ${u.total} centro(s):\n${nomes}`,
+      agrupador: true,
+    };
+  });
+}
+
+// Etiquetas dos centros numa caixa de altura fixa (3 linhas): as que não cabem viram "+N" (passando o mouse, a
+// lista dos que ficaram de fora). Mede depois de desenhar e tira uma etiqueta por vez até caber.
 function EtiquetasCentros({ centros, vazio }) {
   const caixa = useRef(null);
   const [limite, setLimite] = useState(centros.length);
@@ -49,8 +66,13 @@ function EtiquetasCentros({ centros, vazio }) {
   return (
     <div ref={caixa} className="relative flex h-[68px] flex-wrap content-start gap-1 overflow-hidden">
       {centros.slice(0, limite).map((c) => (
-        <span key={c.centro_id} title={`${c.centro_id} - ${c.name}`} className="max-w-full truncate rounded-md bg-gray-100 px-2 py-0.5 text-[11px] leading-4 text-gray-600">
-          {c.name}
+        <span
+          key={c.centro_id}
+          title={c.titulo}
+          className="flex max-w-full items-center gap-1 truncate rounded-md bg-gray-100 px-2 py-0.5 text-[11px] leading-4 text-gray-600"
+        >
+          {c.agrupador && <Boxes size={11} className="shrink-0 text-gray-400" />}
+          <span className="truncate">{c.name}</span>
         </span>
       ))}
       {resto.length > 0 && (
@@ -58,7 +80,7 @@ function EtiquetasCentros({ centros, vazio }) {
           title={resto.map((c) => c.name).join('\n')}
           className="rounded-md bg-primary-50 px-2 py-0.5 text-[11px] font-medium leading-4 text-primary-700"
         >
-          +{resto.length} centro{resto.length === 1 ? '' : 's'}
+          +{resto.length}
         </span>
       )}
     </div>
@@ -66,7 +88,8 @@ function EtiquetasCentros({ centros, vazio }) {
 }
 
 // Um plano por linha, largura toda e mesma altura (pedido de 01/12/2026): nome | barras | centros que seguem.
-function CardPlano({ icone: Icone, titulo, subtitulo, destaque = false, comMascara, comOrigem, analiticas, rodape, rotuloCentros, centros, vazio, onAbrir }) {
+function CardPlano({ icone: Icone, titulo, subtitulo, destaque = false, comMascara, comOrigem, analiticas, rodape, rotuloCentros, unidades, vazio, onAbrir }) {
+  const centros = itensDe(unidades);
   return (
     <button
       type="button"
@@ -201,7 +224,7 @@ export default function PlanosContasLista({ empresaId, onAbrir, onNovoGrupo, ref
               ) : null
             }
             rotuloCentros="Centros que seguem"
-            centros={resumo.global.centros}
+            unidades={resumo.global.unidades}
             vazio="Todos os centros com Projeta DFC têm plano próprio ou agrupador."
             onAbrir={() => onAbrir('global')}
           />
@@ -222,7 +245,7 @@ export default function PlanosContasLista({ empresaId, onAbrir, onNovoGrupo, ref
                 </>
               }
               rotuloCentros="Centros do agrupador"
-              centros={g.centros}
+              unidades={g.unidades}
               vazio="Nenhum centro neste agrupador."
               onAbrir={() => onAbrir(`g${g.id}`)}
             />
@@ -244,7 +267,7 @@ export default function PlanosContasLista({ empresaId, onAbrir, onNovoGrupo, ref
                 </>
               }
               rotuloCentros="Centro"
-              centros={v.centros}
+              unidades={v.unidades}
               onAbrir={() => onAbrir(String(v.centro_id))}
             />
           ))}

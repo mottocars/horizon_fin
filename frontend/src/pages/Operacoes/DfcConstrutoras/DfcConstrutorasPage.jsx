@@ -405,6 +405,8 @@ function DfcConstrutorasConteudo() {
   const [buscaCiweb, setBuscaCiweb] = useState('');
   const [tipoCiweb, setTipoCiweb] = useState('');
   const ciwebTabRef = useRef(null);
+  // Botão Novo agrupador da aba Centros Custos (DfcCentrosTab, pela ref) — como na DRE Gerencial.
+  const centrosTabRef = useRef(null);
 
   // Aba Plano Contas: busca (só conveniência de navegador) e o ícone de gerar/atualizar o plano a
   // partir do Sienge — mesmo esquema da aba Plano de Contas da DRE (DreGerencialPage.jsx): "+"
@@ -1181,6 +1183,20 @@ function DfcConstrutorasConteudo() {
             </div>
           )}
 
+          {abaAtiva === 'centros-custos' && !somenteLeitura && (
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => centrosTabRef.current?.abrirNovoAgrupador()}
+                disabled={!empresaId}
+                title="Agrupador: junta centros de custo (arraste os centros para dentro dele); no Plano Contas, os planos mostram os agrupadores"
+              >
+                <Plus size={16} />
+                Novo agrupador
+              </Button>
+            </div>
+          )}
+
           {abaAtiva === 'ciweb' && (
             <div className="flex shrink-0 items-center gap-2">
               {/* Só o ícone (mesmo botão do "gerar plano de contas" da DRE); abre a janela onde se
@@ -1425,7 +1441,7 @@ function DfcConstrutorasConteudo() {
           <DfcCiwebTab ref={ciwebTabRef} empresaId={empresaId} search={buscaCiweb} tipo={tipoCiweb} />
         ) : tabAtiva.id === 'centros-custos' ? (
           <SoLeituraDfc>
-            <DfcCentrosTab empresaId={empresaId} search={buscaCentros} situacao={situacaoCentros} />
+            <DfcCentrosTab ref={centrosTabRef} empresaId={empresaId} search={buscaCentros} situacao={situacaoCentros} />
           </SoLeituraDfc>
         ) : tabAtiva.id === 'parametros' ? (
           <DfcParametrosTab

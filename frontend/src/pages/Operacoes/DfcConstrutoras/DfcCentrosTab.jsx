@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Check, Loader2, TriangleAlert } from 'lucide-react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Building2, Check, ChevronRight, GripVertical, Layers, Loader2, Pencil, Trash2, TriangleAlert, X } from 'lucide-react';
 import SearchableSelect from '../../../components/SearchableSelect';
+import Modal from '../../../components/Modal';
+import Button from '../../../components/Button';
+import { useLeituraDfc } from './leituraDfc';
 import {
+  atualizarAgrupadorDfc,
+  criarAgrupadorDfc,
+  excluirAgrupadorDfc,
+  listAgrupadoresDfc,
   listCentrosCustoDfc,
   listContratosCaixaDfc,
   listProjetosPrevisionDfc,
+  moverCentroDfc,
   updateCentroCustoDfc,
 } from '../../../api/dfcCentros.api';
 import { nomeCentro } from '../../../utils/centroCusto';
@@ -13,6 +21,7 @@ const NATUREZAS = [
   { value: 'OBRA', label: 'Obra' },
   { value: 'ADMINISTRATIVO', label: 'Administrativo' },
 ];
+const ROTULO_NATUREZA = { OBRA: 'Obra', ADMINISTRATIVO: 'Administrativo' };
 
 // Mesma grade no cabeçalho e nas linhas, pra as comboboxes ficarem em coluna.
 const GRADE = 'grid grid-cols-[minmax(0,1fr)_190px_100px_300px_300px] items-center gap-3';
@@ -31,16 +40,27 @@ function opcoesComValorAtual(opcoes, valor) {
   return [{ value: valor, label: String(valor) }, ...opcoes];
 }
 
+const erroDe = (err, padrao) => err.response?.data?.message || padrao;
+
+const naturezaDoGrupo = (membros) =>
+  membros.some((m) => m.natureza === 'OBRA') ? 'OBRA' : membros.some((m) => m.natureza === 'ADMINISTRATIVO') ? 'ADMINISTRATIVO' : null;
+
 // Operações > DFC Construtoras > Centros Custos: todos os centros de custo da empresa (mesma
-// lista de Cadastros > Centros de Custos), com 3 campos pra classificar cada um. Mesma
-// estética da aba Máscaras (DfcMascarasTab.jsx — cabeçalho azul, linhas brancas compactas), mas
-// lista única, sem drilldown (pedido do usuário). Contrato Caixa e
+// lista de Cadastros > Centros de Custos), com os campos pra classificar cada um. Mesma
+// estética da aba Máscaras (DfcMascarasTab.jsx — cabeçalho azul, linhas brancas compactas). Contrato Caixa e
 // Código Prevision só aparecem pra Obra e são as MESMAS colunas do cadastro do centro de custo
 // (Código Contrato Caixa / Código Prevision) — mudar aqui muda lá. Cada mudança salva na hora,
 // com o mesmo indicador de salvamento da aba Máscaras.
 // `situacao` (filtro ao lado do Buscar): 'ATIVOS' (padrão), 'INATIVOS' ou 'TODOS' — status do centro no Sienge.
-export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }) {
+//
+// AGRUPADORES (pedido de 09/12/2026 — backend/src/modules/dfc-agrupadores; próprios da DFC, independentes dos da
+// DRE): mesma aba Centros Custos da DRE Gerencial (DreGerencial/CentrosCustosTab.jsx). Botão "Novo agrupador" no topo
+// da página; arrastar um centro e soltar sobre o agrupador (ou sobre um centro dele) põe o centro nele; soltar sobre um
+// centro fora de agrupador tira. A DFC não tem ordem manual: o agrupador fica na posição do primeiro centro dele. O
+// "Projeta DFC" é o do agrupador (vale pros centros dele). No Plano Contas, os planos mostram os agrupadores.
+const DfcCentrosTab = forwardRef(function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }, ref) {
   const [centros, setCentros] = useState([]);
+  const [agrupadores, setAgrupadores] = useState([]);
   const [contratos, setContratos] = useState([]);
   const [projetos, setProjetos] = useState([]);
   const [erroProjetos, setErroProjetos] = useState('');
@@ -51,20 +71,36 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
   const [erroSalvar, setErroSalvar] = useState('');
   const [salvoAlgumaVez, setSalvoAlgumaVez] = useState(false);
 
+  // Arraste de um centro: o id dele e o destino — { grupo: id } (entrar no agrupador) ou { grupo: null } (sair).
+  const [arrastado, setArrastado] = useState(null);
+  const [alvo, setAlvo] = useState(null);
+
+  const [novoNome, setNovoNome] = useState(null); // null = fechado
+  const [editando, setEditando] = useState(null); // { id, nome }
+  const [excluindo, setExcluindo] = useState(null); // agrupador
+  const novoRef = useRef(null);
+
+  const { somenteLeitura } = useLeituraDfc();
+
   const carregar = useCallback(() => {
     if (!empresaId) return;
     setCarregando(true);
     setErroCarga('');
-    listCentrosCustoDfc(empresaId)
-      .then(setCentros)
-      .catch((err) => setErroCarga(err.response?.data?.message || 'Não foi possível carregar os centros de custo.'))
+    Promise.all([listCentrosCustoDfc(empresaId), listAgrupadoresDfc(empresaId)])
+      .then(([c, a]) => {
+        setCentros(c);
+        setAgrupadores(a);
+      })
+      .catch((err) => setErroCarga(erroDe(err, 'Não foi possível carregar os centros de custo.')))
       .finally(() => setCarregando(false));
   }, [empresaId]);
 
   useEffect(() => {
     setCentros([]);
+    setAgrupadores([]);
     setErroSalvar('');
     setSalvoAlgumaVez(false);
+    setNovoNome(null);
     carregar();
     if (!empresaId) return;
     listContratosCaixaDfc(empresaId)
@@ -75,9 +111,16 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
       .then(setProjetos)
       .catch((err) => {
         setProjetos([]);
-        setErroProjetos(err.response?.data?.message || 'Não foi possível carregar os projetos do Prevision.');
+        setErroProjetos(erroDe(err, 'Não foi possível carregar os projetos do Prevision.'));
       });
   }, [carregar, empresaId]);
+
+  useImperativeHandle(ref, () => ({
+    abrirNovoAgrupador: () => {
+      setNovoNome('');
+      requestAnimationFrame(() => novoRef.current?.focus());
+    },
+  }));
 
   const opcoesContrato = useMemo(
     () => contratos.map((c) => ({ value: c.contrato, label: `${c.contrato} - ${c.nome}` })),
@@ -88,34 +131,187 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
     [projetos]
   );
 
-  const filtrados = useMemo(() => {
-    const termo = search.trim().toLowerCase();
-    const situacaoOk = (c) => situacao === 'TODOS' || (situacao === 'INATIVOS') === (c.status !== 'ATIVO');
-    return centros.filter(
-      (c) =>
-        situacaoOk(c) &&
-        (!termo ||
-          String(c.sienge_id).includes(termo) ||
-          c.name.toLowerCase().includes(termo) ||
-          (c.apelido || '').toLowerCase().includes(termo))
-    );
-  }, [centros, search, situacao]);
+  // Roda uma gravação com o indicador "Salvando / Alterações salvas"; erro vai pra faixa vermelha.
+  async function gravar(fn, padrao) {
+    setErroSalvar('');
+    setPendentes((n) => n + 1);
+    try {
+      const r = await fn();
+      setSalvoAlgumaVez(true);
+      return r;
+    } catch (err) {
+      setErroSalvar(erroDe(err, padrao));
+      throw err;
+    } finally {
+      setPendentes((n) => n - 1);
+    }
+  }
+
+  // ------------------------------------------------------------------ linhas (agrupadores + centros)
+
+  // Os agrupadores vazios no topo (onde a gente acabou de criar); depois a ordem da lista, com cada agrupador na
+  // posição do primeiro centro dele (os centros logo abaixo) e os centros fora de agrupador no lugar deles.
+  const linhas = useMemo(() => {
+    const porId = new Map(agrupadores.map((g) => [g.id, g]));
+    const lista = agrupadores
+      .filter((g) => !centros.some((c) => c.agrupador_id === g.id))
+      .map((g) => ({ tipo: 'grupo', g, membros: [] }));
+    const vistos = new Set();
+    centros.forEach((c) => {
+      const g = c.agrupador_id ? porId.get(c.agrupador_id) : null;
+      if (!g) {
+        lista.push({ tipo: 'centro', c, g: null });
+        return;
+      }
+      if (vistos.has(g.id)) return;
+      vistos.add(g.id);
+      const membros = centros.filter((x) => x.agrupador_id === g.id);
+      lista.push({ tipo: 'grupo', g, membros });
+      membros.forEach((m) => lista.push({ tipo: 'centro', c: m, g }));
+    });
+    return lista;
+  }, [centros, agrupadores]);
+
+  // Drilldown dos agrupadores: fechados por padrão; com a busca, abrem sozinhos os que têm centro achado.
+  const [abertos, setAbertos] = useState(() => new Set());
+  const alternar = (id) =>
+    setAbertos((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
+      return novo;
+    });
+
+  const termo = search.trim().toLowerCase();
+  const casa = (c) =>
+    String(c.sienge_id).includes(termo) || c.name.toLowerCase().includes(termo) || (c.apelido || '').toLowerCase().includes(termo);
+  const casaGrupo = (g) => g.nome.toLowerCase().includes(termo);
+  const situacaoOk = (c) => situacao === 'TODOS' || (situacao === 'INATIVOS') === (c.status !== 'ATIVO');
+  // O centro passa nos filtros (situação e busca); dentro de agrupador cujo nome bate na busca, vale a situação.
+  const centroOk = (c, g) => situacaoOk(c) && (!termo || casa(c) || (g && casaGrupo(g)));
+  const aberto = (l) => abertos.has(l.g.id) || Boolean(termo && l.membros.some((m) => casa(m) && situacaoOk(m)));
+  // A busca filtra tudo: o agrupador só aparece se o nome dele ou algum centro dele bater. Na situação, o agrupador
+  // some se nenhum centro dele for daquela situação (o vazio só aparece em Ativos e Todos). Centros de agrupador
+  // fechado não aparecem.
+  const visiveis = useMemo(() => {
+    const grupoDe = new Map(linhas.filter((l) => l.tipo === 'grupo').map((l) => [l.g.id, l]));
+    return linhas.filter((l) => {
+      if (l.tipo === 'grupo') {
+        const membros = l.membros.filter((m) => centroOk(m, l.g));
+        if (termo) return casaGrupo(l.g) ? l.membros.length === 0 || l.membros.some(situacaoOk) : membros.length > 0;
+        return l.membros.length ? membros.length > 0 : situacao !== 'INATIVOS';
+      }
+      if (l.g && !aberto(grupoDe.get(l.g.id))) return false;
+      return centroOk(l.c, l.g);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linhas, termo, situacao, abertos]);
+
+  // ------------------------------------------------------------------ campos
 
   // Atualiza a linha na hora e grava; se falhar, volta a linha pro que estava.
   async function alterar(centro, patch) {
     const novo = { ...centro, ...patch };
     setCentros((atual) => atual.map((c) => (c.sienge_id === centro.sienge_id ? novo : c)));
-    setErroSalvar('');
-    setPendentes((n) => n + 1);
     try {
-      const salvo = await updateCentroCustoDfc(empresaId, centro.sienge_id, novo);
+      const salvo = await gravar(() => updateCentroCustoDfc(empresaId, centro.sienge_id, novo), 'Não foi possível salvar.');
       setCentros((atual) => atual.map((c) => (c.sienge_id === centro.sienge_id ? salvo : c)));
-      setSalvoAlgumaVez(true);
-    } catch (err) {
+    } catch {
       setCentros((atual) => atual.map((c) => (c.sienge_id === centro.sienge_id ? centro : c)));
-      setErroSalvar(err.response?.data?.message || 'Não foi possível salvar.');
-    } finally {
-      setPendentes((n) => n - 1);
+    }
+  }
+
+  async function criarAgrupador() {
+    const nome = (novoNome || '').trim();
+    if (!nome) return;
+    try {
+      const g = await gravar(() => criarAgrupadorDfc(empresaId, nome), 'Não foi possível criar o agrupador.');
+      setAgrupadores((atual) => [...atual, g]);
+      setNovoNome(null);
+    } catch {
+      /* a faixa vermelha mostra o erro */
+    }
+  }
+
+  async function renomear() {
+    const { id, nome } = editando;
+    const atual = agrupadores.find((g) => g.id === id);
+    setEditando(null);
+    if (!nome.trim() || nome.trim() === atual?.nome) return;
+    try {
+      const g = await gravar(() => atualizarAgrupadorDfc(empresaId, id, { nome: nome.trim() }), 'Não foi possível renomear o agrupador.');
+      setAgrupadores((lista) => lista.map((x) => (x.id === id ? g : x)));
+    } catch {
+      /* idem */
+    }
+  }
+
+  // O Projeta DFC do agrupador vale pros centros dele.
+  async function alterarProjetaGrupo(g, valor) {
+    try {
+      const salvo = await gravar(() => atualizarAgrupadorDfc(empresaId, g.id, { projeta_dfc: valor }), 'Não foi possível salvar.');
+      setAgrupadores((lista) => lista.map((x) => (x.id === g.id ? salvo : x)));
+      setCentros((lista) => lista.map((c) => (c.agrupador_id === g.id ? { ...c, projeta_dfc: valor } : c)));
+    } catch {
+      /* idem */
+    }
+  }
+
+  async function confirmarExclusao() {
+    const g = excluindo;
+    setExcluindo(null);
+    try {
+      await gravar(() => excluirAgrupadorDfc(empresaId, g.id), 'Não foi possível excluir o agrupador.');
+      setAgrupadores((lista) => lista.filter((x) => x.id !== g.id));
+      setCentros((lista) => lista.map((c) => (c.agrupador_id === g.id ? { ...c, agrupador_id: null } : c)));
+    } catch {
+      /* idem */
+    }
+  }
+
+  // ------------------------------------------------------------------ arrastar
+
+  const podeArrastar = !somenteLeitura;
+
+  function iniciarArraste(e, centro) {
+    e.stopPropagation();
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', `centro:${centro.sienge_id}`);
+    // adia pra o navegador capturar a "foto" da linha antes de esmaecer a original
+    requestAnimationFrame(() => setArrastado(centro));
+  }
+
+  function encerrarArraste() {
+    setArrastado(null);
+    setAlvo(null);
+  }
+
+  // Sobre o agrupador ou um centro dele: entrar nele. Sobre um centro fora de agrupador: sair do agrupador.
+  function mirar(e, l) {
+    if (!arrastado) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    const grupo = l.g ? l.g.id : null;
+    if (!alvo || alvo.grupo !== grupo) setAlvo({ grupo });
+  }
+
+  async function soltar(e) {
+    e.preventDefault();
+    const centro = arrastado;
+    const destino = alvo;
+    encerrarArraste();
+    if (!centro || !destino || (centro.agrupador_id ?? null) === destino.grupo) return;
+    try {
+      await gravar(async () => {
+        const r = await moverCentroDfc(empresaId, centro.sienge_id, destino.grupo);
+        setAgrupadores(r.agrupadores);
+        setCentros(r.centros);
+        // Abre o agrupador que recebeu o centro (pra mostrar que ele entrou).
+        if (destino.grupo !== null) setAbertos((atual) => new Set(atual).add(destino.grupo));
+      }, 'Não foi possível mover o centro.');
+    } catch {
+      /* idem */
     }
   }
 
@@ -130,6 +326,8 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
   }
 
   const statusSalvamento = pendentes > 0 ? 'salvando' : erroSalvar ? 'erro' : salvoAlgumaVez ? 'salvo' : null;
+  // Destino "sair do agrupador" (soltar sobre um centro solto) só vale pra quem está num agrupador.
+  const saindo = arrastado && alvo?.grupo === null && arrastado.agrupador_id;
 
   return (
     // Tabela dentro do quadro branco, com margem em volta (p-5) e cabeçalho de cantos de cima
@@ -174,12 +372,23 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
           </button>
         </div>
       ) : (
-        <div>
+        <div
+          onDragOver={(e) => arrastado && e.preventDefault()}
+          onDrop={soltar}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setAlvo(null);
+          }}
+        >
           {/* Cabeçalho azul, mesmo da aba Máscaras, com os títulos das colunas dos campos. */}
           <div
             className={`${GRADE} sticky -top-6 z-20 rounded-t-lg border-b-2 border-blue-500 bg-blue-50 py-2.5 pl-4 pr-4 text-xs font-medium uppercase tracking-wide text-blue-700`}
           >
-            <span>Centro de custo</span>
+            <span
+              className="pl-5"
+              title="Arraste um centro pela alça e solte sobre um agrupador (ou um centro dele) para colocá-lo nele; solte sobre um centro fora de agrupador para tirá-lo."
+            >
+              Centro de custo
+            </span>
             <span>Tipo</span>
             <span className="text-center">Projeta DFC</span>
             <span>Contrato Caixa</span>
@@ -193,81 +402,257 @@ export default function DfcCentrosTab({ empresaId, search, situacao = 'ATIVOS' }
             </span>
           </div>
 
+          {/* Novo agrupador (botão no topo da página). */}
+          {novoNome !== null && (
+            <div className={`${GRADE} border-b border-gray-100 bg-primary-50/40 py-1.5 pl-1.5 pr-4`}>
+              <div className="flex min-w-0 items-center gap-2">
+                <Layers size={14} className="ml-px shrink-0 text-primary-600" />
+                <input
+                  ref={novoRef}
+                  type="text"
+                  value={novoNome}
+                  maxLength={120}
+                  onChange={(e) => setNovoNome(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') criarAgrupador();
+                    if (e.key === 'Escape') setNovoNome(null);
+                  }}
+                  placeholder="Nome do agrupador (ex.: EASY)"
+                  className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary-100"
+                />
+                <button
+                  type="button"
+                  onClick={criarAgrupador}
+                  disabled={!novoNome.trim()}
+                  className="rounded-lg bg-primary-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+                >
+                  Criar
+                </button>
+                <button type="button" onClick={() => setNovoNome(null)} className="text-gray-400 hover:text-gray-600" aria-label="Cancelar">
+                  <X size={15} />
+                </button>
+              </div>
+              <span className="col-span-4 text-[11px] text-gray-500">Depois, arraste os centros de custo para dentro dele.</span>
+            </div>
+          )}
+
           {/* Cabeçalho sempre visível, mesmo sem nenhum registro (pedido do usuário). */}
-          {filtrados.length === 0 ? (
+          {visiveis.length === 0 ? (
             <div className="border-b border-gray-100 py-10 text-center text-sm text-gray-400">
               {centros.length === 0 ? 'Nenhum centro de custo nesta empresa.' : 'Nenhum centro de custo encontrado para essa busca.'}
             </div>
           ) : (
-            filtrados.map((centro) => {
-            const obra = centro.natureza === 'OBRA';
-            return (
-              <div
-                key={centro.sienge_id}
-                className={`${GRADE} border-b border-gray-100 bg-white py-0.5 pl-4 pr-4 hover:bg-gray-50`}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 text-xs tabular-nums text-gray-400">{centro.sienge_id}</span>
-                  {/* Com apelido, mostra o apelido; o nome original do Sienge fica no balão (pedido do usuário). */}
-                  <span className="min-w-0 truncate text-xs font-medium text-gray-800" title={centro.name}>
-                    {nomeCentro(centro)}
-                  </span>
-                  {centro.status !== 'ATIVO' && (
-                    <span className="shrink-0 rounded bg-gray-100 px-1.5 py-px text-[10px] font-medium text-gray-500">
-                      Inativo
+            visiveis.map((l) => {
+              if (l.tipo === 'grupo') {
+                const { g, membros } = l;
+                const natureza = naturezaDoGrupo(membros);
+                const sobre = arrastado && alvo?.grupo === g.id && arrastado.agrupador_id !== g.id;
+                const mostrados = membros.filter(situacaoOk).length;
+                return (
+                  <div
+                    key={`g${g.id}`}
+                    onDragOver={(e) => mirar(e, l)}
+                    className={`${GRADE} group/linha relative border-b border-gray-100 py-1.5 pl-1.5 pr-4 ${
+                      sobre ? 'bg-primary-100 ring-2 ring-inset ring-primary-400' : 'bg-primary-50/60 hover:bg-primary-50'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {/* Drilldown (span, não button: a aba fica num fieldset desativado na versão só leitura e abrir
+                          continua valendo). */}
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => membros.length && alternar(g.id)}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && membros.length && alternar(g.id)}
+                        aria-expanded={aberto(l)}
+                        title={membros.length ? (aberto(l) ? 'Fechar' : 'Abrir os centros') : 'Agrupador vazio'}
+                        className={`ml-[22px] flex h-5 w-5 shrink-0 items-center justify-center rounded ${
+                          membros.length ? 'cursor-pointer text-primary-600 hover:bg-white' : 'text-gray-300'
+                        }`}
+                      >
+                        <ChevronRight size={14} className={`transition-transform ${aberto(l) ? 'rotate-90' : ''}`} />
+                      </span>
+                      <Layers size={14} className="shrink-0 text-primary-600" />
+                      {editando?.id === g.id ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          value={editando.nome}
+                          maxLength={120}
+                          onChange={(e) => setEditando({ id: g.id, nome: e.target.value })}
+                          onBlur={renomear}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                            if (e.key === 'Escape') setEditando(null);
+                          }}
+                          className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-0.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary-100"
+                        />
+                      ) : (
+                        <span
+                          onClick={() => membros.length && alternar(g.id)}
+                          className={`min-w-0 truncate text-xs font-semibold text-gray-900 ${membros.length ? 'cursor-pointer' : ''}`}
+                          title="Agrupador: no Plano Contas, os centros dele aparecem juntos"
+                        >
+                          {g.nome}
+                        </span>
+                      )}
+                      {/* Conta só os centros da situação escolhida no filtro. */}
+                      <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-medium tabular-nums text-gray-500 ring-1 ring-gray-200">
+                        {membros.length === 0 ? 'vazio' : `${mostrados} ${mostrados === 1 ? 'centro' : 'centros'}`}
+                      </span>
+                      {!somenteLeitura && editando?.id !== g.id && (
+                        <span className="ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/linha:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => setEditando({ id: g.id, nome: g.nome })}
+                            className="rounded p-1 text-gray-400 hover:bg-white hover:text-gray-700"
+                            title="Renomear agrupador"
+                            aria-label="Renomear agrupador"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExcluindo(g)}
+                            className="rounded p-1 text-gray-400 hover:bg-white hover:text-red-600"
+                            title="Excluir agrupador"
+                            aria-label="Excluir agrupador"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                    <span className="pl-3 text-xs text-gray-500" title="O Tipo do agrupador vem dos centros dele">
+                      {membros.length === 0 ? (
+                        <span className="text-gray-400">Solte os centros aqui</span>
+                      ) : (
+                        ROTULO_NATUREZA[natureza] || <span className="text-amber-700">Sem tipo</span>
+                      )}
                     </span>
+                    <span className="flex justify-center">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(g.projeta_dfc)}
+                        onChange={(e) => alterarProjetaGrupo(g, e.target.checked)}
+                        title="Projeta DFC do agrupador (vale para todos os centros dele)"
+                        className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100"
+                      />
+                    </span>
+                    <span />
+                    <span />
+                  </div>
+                );
+              }
+
+              const { c: centro, g } = l;
+              const obra = centro.natureza === 'OBRA';
+              const destinoSaida = saindo && !g;
+              return (
+                <div
+                  key={centro.sienge_id}
+                  draggable={podeArrastar}
+                  onDragStart={(e) => iniciarArraste(e, centro)}
+                  onDragEnd={encerrarArraste}
+                  onDragOver={(e) => mirar(e, l)}
+                  className={`${GRADE} group/linha relative border-b border-gray-100 py-0.5 pr-4 ${g ? 'pl-7' : 'pl-1.5'} ${
+                    destinoSaida ? 'bg-gray-100 ring-2 ring-inset ring-gray-300' : 'bg-white hover:bg-gray-50'
+                  } ${arrastado?.sienge_id === centro.sienge_id ? 'opacity-40' : ''}`}
+                  title={destinoSaida ? `Soltar aqui tira o centro do agrupador` : undefined}
+                >
+                  {g && <span className="absolute bottom-0 left-3.5 top-0 w-px bg-primary-200" aria-hidden />}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <GripVertical
+                      size={14}
+                      className={`shrink-0 ${podeArrastar ? 'cursor-grab text-gray-300 group-hover/linha:text-gray-500' : 'text-gray-200'}`}
+                      title={podeArrastar ? 'Arraste para soltar num agrupador (ou tirar dele)' : 'Só leitura'}
+                    />
+                    <span className="shrink-0 text-xs tabular-nums text-gray-400">{centro.sienge_id}</span>
+                    {/* Com apelido, mostra o apelido; o nome original do Sienge fica no balão. */}
+                    <span className="min-w-0 truncate text-xs font-medium text-gray-800" title={centro.name}>
+                      {nomeCentro(centro)}
+                    </span>
+                    {centro.status !== 'ATIVO' && (
+                      <span className="shrink-0 rounded bg-gray-100 px-1.5 py-px text-[10px] font-medium text-gray-500">
+                        Inativo
+                      </span>
+                    )}
+                  </div>
+                  <SearchableSelect
+                    value={centro.natureza || ''}
+                    onChange={(v) => alterar(centro, { natureza: v || null })}
+                    options={NATUREZAS}
+                    placeholder="Selecione"
+                    corClasses={corCampo(centro.natureza)}
+                    compacto
+                  />
+                  {/* Só os marcados (e do tipo Obra) aparecem na aba Parâmetros. Dentro de agrupador, o Projeta DFC é
+                      o dele. */}
+                  <span className="flex justify-center">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(centro.projeta_dfc)}
+                      onChange={(e) => alterar(centro, { projeta_dfc: e.target.checked })}
+                      disabled={Boolean(g)}
+                      title={g ? `Definido pelo agrupador ${g.nome}` : 'Projeta DFC'}
+                      className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                  </span>
+                  {obra ? (
+                    <SearchableSelect
+                      value={centro.codigo_contrato_caixa || ''}
+                      onChange={(v) => alterar(centro, { codigo_contrato_caixa: v || null })}
+                      options={opcoesComValorAtual(opcoesContrato, centro.codigo_contrato_caixa)}
+                      placeholder="Selecione o contrato"
+                      emptyMessage="Nenhum contrato no Geral dos Empreendimentos do Portal das Construtoras."
+                      corClasses={corCampo(centro.codigo_contrato_caixa)}
+                      compacto
+                    />
+                  ) : (
+                    <span className="text-xs text-gray-300">—</span>
+                  )}
+                  {obra ? (
+                    <SearchableSelect
+                      value={centro.codigo_prevision || ''}
+                      onChange={(v) => alterar(centro, { codigo_prevision: v ? String(v) : null })}
+                      options={opcoesComValorAtual(opcoesPrevision, centro.codigo_prevision)}
+                      placeholder="Selecione o projeto"
+                      emptyMessage="Nenhum projeto encontrado."
+                      corClasses={corCampo(centro.codigo_prevision)}
+                      compacto
+                    />
+                  ) : (
+                    <span className="text-xs text-gray-300">—</span>
                   )}
                 </div>
-                <SearchableSelect
-                  value={centro.natureza || ''}
-                  onChange={(v) => alterar(centro, { natureza: v || null })}
-                  options={NATUREZAS}
-                  placeholder="Selecione"
-                  corClasses={corCampo(centro.natureza)}
-                  compacto
-                />
-                {/* Só os marcados (e do tipo Obra) aparecem na aba Parâmetros. */}
-                <span className="flex justify-center">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(centro.projeta_dfc)}
-                    onChange={(e) => alterar(centro, { projeta_dfc: e.target.checked })}
-                    title="Projeta DFC"
-                    className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-100"
-                  />
-                </span>
-                {obra ? (
-                  <SearchableSelect
-                    value={centro.codigo_contrato_caixa || ''}
-                    onChange={(v) => alterar(centro, { codigo_contrato_caixa: v || null })}
-                    options={opcoesComValorAtual(opcoesContrato, centro.codigo_contrato_caixa)}
-                    placeholder="Selecione o contrato"
-                    emptyMessage="Nenhum contrato no Geral dos Empreendimentos do Portal das Construtoras."
-                    corClasses={corCampo(centro.codigo_contrato_caixa)}
-                    compacto
-                  />
-                ) : (
-                  <span className="text-xs text-gray-300">—</span>
-                )}
-                {obra ? (
-                  <SearchableSelect
-                    value={centro.codigo_prevision || ''}
-                    onChange={(v) => alterar(centro, { codigo_prevision: v ? String(v) : null })}
-                    options={opcoesComValorAtual(opcoesPrevision, centro.codigo_prevision)}
-                    placeholder="Selecione o projeto"
-                    emptyMessage="Nenhum projeto encontrado."
-                    corClasses={corCampo(centro.codigo_prevision)}
-                    compacto
-                  />
-                ) : (
-                  <span className="text-xs text-gray-300">—</span>
-                )}
-              </div>
-            );
-          })
+              );
+            })
           )}
         </div>
       )}
+
+      <Modal open={Boolean(excluindo)} title="Excluir agrupador" onClose={() => setExcluindo(null)}>
+        {excluindo && (
+          <div className="space-y-4 text-sm text-gray-700">
+            <p>
+              Excluir o agrupador <strong>{excluindo.nome}</strong>?{' '}
+              {excluindo.centros.length > 0
+                ? 'Os centros dele voltam a aparecer separados, cada um com o Projeta DFC que tem hoje.'
+                : 'Ele está vazio.'}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setExcluindo(null)}>
+                Cancelar
+              </Button>
+              <Button variant="danger" onClick={confirmarExclusao}>
+                Excluir
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
-}
+});
+
+export default DfcCentrosTab;
