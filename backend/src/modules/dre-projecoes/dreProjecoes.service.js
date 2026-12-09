@@ -288,11 +288,15 @@ async function orcamentosDaFonte(empresaId, { centros = [], completo = false } =
         continue;
       }
     }
+    // A foto como foi concluída, antes de o realizado ser relido agora (realizadoAoVivo muda `mensal` no
+    // lugar): os meses até a trava dela são o realizado travado no dia em que o orçamento foi concluído — o
+    // projetado da aba DRE nos meses fechados sem versão anterior (ver `projetado`).
+    const foto = mensal ? { trava: mensal.trava, valores: structuredClone(mensal.valores) } : null;
     if (corte && mensal) {
       mensal = { ...mensal, trava: corte };
       if (completo) resultado = { ...resultado, mensal };
     }
-    orcamentos.push({ ...orc, origem, mensal, resultado, calculado_agora: calculadoAgora });
+    orcamentos.push({ ...orc, origem, mensal, foto, resultado, calculado_agora: calculadoAgora });
   }
   await realizadoAoVivo(empresaId, orcamentos);
   if (completo) orcamentos.forEach((o) => { o.resultado = comFechamento(o.resultado, arvore); });
@@ -303,8 +307,13 @@ async function orcamentosDaFonte(empresaId, { centros = [], completo = false } =
 //   - do mês seguinte ao corte da versão em diante: a projeção desta versão (a foto mês a mês do orçamento);
 //   - até o corte (meses que já fecharam e mostram o realizado): o projetado da última versão aprovada em que
 //     aquele mês ainda era projeção (dre_versao_projetado) — o Desvio compara o realizado com o que se
-//     esperava. Sem versão anterior guardada (ficam só as 10 últimas), o mês fica sem projetado.
-// `versao_do_mes`: de qual versão veio o projetado de cada mês até o corte.
+//     esperava (ficam guardadas só as 10 últimas versões);
+//   - até o corte, sem versão anterior com aquele mês em projeção (pedido do usuário, 09/12/2026: "senão a
+//     projeção vs o realizado nunca batem"): o da foto do orçamento como foi concluída — nos meses até a trava
+//     dela, o REALIZADO TRAVADO no dia da conclusão (Desvio 0 enquanto o realizado não muda); entre a trava
+//     dela e o corte (foto de uma trava mais antiga), o que ela projetou.
+// `versao_do_mes`: de qual versão veio o projetado de cada mês até o corte; `realizado_travado`: os meses
+// cujo projetado é o realizado travado na conclusão do orçamento.
 async function projetado(empresaId, { de, ate, centros = [] }) {
   if (centros.length) centros = agrupadores.resolver(await agrupadores.unidades(empresaId), centros);
   const f = await orcamentosDaFonte(empresaId, { centros });
@@ -313,15 +322,18 @@ async function projetado(empresaId, { de, ate, centros = [] }) {
   const corte = corteDaVersao();
   const porCentro = new Map();
   const doCentro = (id, base = {}) => {
-    if (!porCentro.has(id)) porCentro.set(id, { ...base, meses: new Map(), versao_do_mes: {} });
+    if (!porCentro.has(id)) porCentro.set(id, { ...base, meses: new Map(), versao_do_mes: {}, daFoto: new Map(), realizado_travado: [] });
     return porCentro.get(id);
   };
+  const doMes = (valores, i) => Object.fromEntries(Object.entries(valores).map(([mid, vs]) => [mid, vs[i]]));
   f.orcamentos.forEach((orc) => {
     const { mensal } = orc;
+    const foto = orc.foto || { trava: mensal.trava, valores: mensal.valores };
     const c = doCentro(Number(orc.centro_id), { origem: orc.origem, status: orc.status, trava: mensal.trava });
     mensal.meses.forEach((m, i) => {
-      if (m < mesDe || m > mesAte || (corte && m <= corte)) return;
-      c.meses.set(m, Object.fromEntries(Object.entries(mensal.valores).map(([mid, vs]) => [mid, vs[i]])));
+      if (m < mesDe || m > mesAte) return;
+      if (corte && m <= corte) c.daFoto.set(m, { valores: doMes(foto.valores, i), realizado: !foto.trava || m <= foto.trava });
+      else c.meses.set(m, doMes(mensal.valores, i));
     });
   });
   const ctx = pool.contextoAtual();
@@ -340,6 +352,13 @@ async function projetado(empresaId, { de, ate, centros = [] }) {
       c.versao_do_mes[r.mes] = r.numero;
     });
   }
+  porCentro.forEach((c) => {
+    c.daFoto.forEach((x, m) => {
+      if (c.meses.has(m)) return;
+      c.meses.set(m, x.valores);
+      if (x.realizado) c.realizado_travado.push(m);
+    });
+  });
   const saida = {};
   porCentro.forEach((c, id) => {
     const meses = [...c.meses.keys()].sort();
@@ -351,6 +370,7 @@ async function projetado(empresaId, { de, ate, centros = [] }) {
       meses,
       valores: Object.fromEntries(mids.map((mid) => [mid, meses.map((m) => c.meses.get(m)[mid] ?? null)])),
       versao_do_mes: c.versao_do_mes,
+      realizado_travado: c.realizado_travado.sort(),
     };
   });
   return {

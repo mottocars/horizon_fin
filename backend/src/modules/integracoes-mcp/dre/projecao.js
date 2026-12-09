@@ -805,7 +805,9 @@ const desvioTool = {
                 ? 'depois do corte (só projetado)'
                 : deVersao
                   ? `fechado (projetado da versão ${deVersao}, quando ainda era projeção)`
-                  : 'fechado',
+                  : x.pc.realizado_travado?.includes(mes)
+                    ? 'fechado (projetado = realizado travado na conclusão da projeção)'
+                    : 'fechado',
             linhas: ordemLinhas(arvore)
               .map((l) => ({ linha: l.no.descricao, valor: mes > atual ? null : r2(realC[l.no.id]), projetado: r2(projC[l.no.id]), desvio_pct: mes > atual ? null : desvio(realC[l.no.id], projC[l.no.id]) }))
               .filter((l) => l.valor || l.projetado),

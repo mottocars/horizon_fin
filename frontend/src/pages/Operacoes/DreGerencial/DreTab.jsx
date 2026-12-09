@@ -271,6 +271,7 @@ export default function DreTab({
             projetado: p,
             comparavel: p && ateAtual(m.mes) ? p : null,
             versaoProj: projMensal?.versao_do_mes?.[m.mes] || null,
+            realizadoTravado: Boolean(projMensal?.realizado_travado?.includes(m.mes)),
           };
         }),
       ]
@@ -361,7 +362,9 @@ export default function DreTab({
     if (k === 'proj')
       return c.versaoProj
         ? `Projetado da versão ${c.versaoProj} (quando este mês ainda era projeção)`
-        : c.mes
+        : c.realizadoTravado
+          ? 'Realizado travado na conclusão da projeção (nenhuma versão anterior tinha este mês como projeção)'
+          : c.mes
           ? 'Projetado do mês'
           : 'Projetado do período inteiro do filtro';
     if (k === 'desvio')
