@@ -9,7 +9,10 @@ const { dfcAtual } = require('../dfc-versoes/contexto');
 // agrupador em cinza e negrito, com o Projeta DFC dele, e os centros embaixo, com drilldown pelo contorno do Excel)
 // no meio dos centros fora de agrupador. Colunas da aba (Tipo, Projeta DFC, Contrato Caixa, Código Prevision) +
 // nome original e apelido do centro (a tela mostra o apelido; Excel da DFC usa o nome original — REGRAS_DFC 2.1).
-// Lê pelo contexto da versão da DFC do pedido (contextoDfc da rota). Mesmo modelo do Excel da DRE
+// + em que plano da aba Plano Contas o centro está (pedido de 10/12/2026 — REGRAS_DFC 2.4): Global (sem linha em
+// dfc_plano_contas_versoes; a aba só lista os com Projeta DFC, então sem Projeta DFC fica em branco), o plano
+// agrupador (dfc_plano_contas_grupos.nome) ou Plano próprio; a linha do agrupador da DFC mostra o(s) plano(s) dos
+// centros dele. Lê pelo contexto da versão da DFC do pedido (contextoDfc da rota). Mesmo modelo do Excel da DRE
 // (dre-centros/dreCentros.excel.js). Ordem = dfcCentros.service ORDEM.
 
 const LINHA_CABECALHO = 6;
@@ -34,6 +37,8 @@ const COLUNAS = [
   { titulo: 'Situação', largura: 11, valor: (c) => (c.status === 'ATIVO' ? 'Ativo' : c.status ? 'Inativo' : '') },
   { titulo: 'Tipo', largura: 15, valor: (c) => TIPO[c.natureza] || '', grupo: (g) => TIPO[g.natureza] || '' },
   { titulo: 'Projeta DFC', largura: 12, centro: true, valor: (c) => sn(c.projeta_dfc), grupo: (g) => sn(g.projeta_dfc) },
+  { titulo: 'Plano de contas', largura: 30, valor: (c) => c.plano || '', grupo: (g) => g.plano },
+  { titulo: 'Tipo do plano', largura: 16, valor: (c) => c.tipo_plano || '', grupo: (g) => g.tipo_plano },
   { titulo: 'Contrato Caixa', largura: 16, valor: (c) => c.codigo_contrato_caixa || '' },
   { titulo: 'Empreendimento (Contrato Caixa)', largura: 36, valor: (c) => c.nome_contrato || '' },
   { titulo: 'Código Prevision', largura: 16, valor: (c) => c.codigo_prevision || '' },
@@ -49,10 +54,13 @@ async function gerar(empresaId, usuarioId) {
     pool.query(
       `SELECT c.sienge_id, c.name, c.apelido, c.status, c.natureza, c.projeta_dfc, c.codigo_contrato_caixa, c.codigo_prevision,
               c.company_name, c.cnpj, c.numero_unidades, c.valor_geral_vendas, ac.agrupador_id,
+              v.centro_id IS NOT NULL AS tem_plano, v.grupo_id AS plano_grupo_id, pg.nome AS plano_grupo,
               (SELECT MAX(e.nome_empreendimento) FROM extrato_empreendimentos e
                 WHERE e.empresa_id = c.empresa_id AND e.contrato_empreendimento = c.codigo_contrato_caixa) AS nome_contrato
          FROM centros_custo_sienge c
          LEFT JOIN dfc_agrupadores_centros ac ON ac.empresa_id = c.empresa_id AND ac.centro_id = c.sienge_id
+         LEFT JOIN dfc_plano_contas_versoes v ON v.empresa_id = c.empresa_id AND v.centro_id = c.sienge_id
+         LEFT JOIN dfc_plano_contas_grupos pg ON pg.empresa_id = v.empresa_id AND pg.id = v.grupo_id
         WHERE c.empresa_id = $1
         ORDER BY c.dfc_ordem ASC NULLS LAST, c.sienge_id::text ASC`,
       [empresaId]
@@ -65,7 +73,13 @@ async function gerar(empresaId, usuarioId) {
   const porId = new Map(grupos.map((g) => [g.id, g]));
   centros.forEach((c) => {
     c.agrupador = c.agrupador_id ? porId.get(c.agrupador_id)?.nome || '' : '';
+    // Plano da aba Plano Contas (mesma regra de dfcPlanoContas.service.resumo).
+    if (c.plano_grupo_id) [c.plano, c.tipo_plano] = [c.plano_grupo || '', 'Agrupador'];
+    else if (c.tem_plano) [c.plano, c.tipo_plano] = [`Plano próprio — ${c.apelido?.trim() || c.name}`, 'Próprio'];
+    else if (c.projeta_dfc) [c.plano, c.tipo_plano] = ['Global', 'Global'];
+    else [c.plano, c.tipo_plano] = ['', ''];
   });
+  const juntar = (lista) => [...new Set(lista.filter(Boolean))].join(' / ');
 
   // Ordem da aba (DfcCentrosTab.jsx): os agrupadores vazios no topo; depois a ordem dos centros, com cada agrupador
   // na posição do primeiro centro dele (os centros dele embaixo) e os centros fora de agrupador no lugar deles.
@@ -73,7 +87,7 @@ async function gerar(empresaId, usuarioId) {
   const comGrupo = (g) => {
     const membros = centros.filter((c) => c.agrupador_id === g.id);
     const natureza = membros.some((m) => m.natureza === 'OBRA') ? 'OBRA' : membros.some((m) => m.natureza === 'ADMINISTRATIVO') ? 'ADMINISTRATIVO' : null;
-    linhas.push({ grupo: { ...g, natureza } });
+    linhas.push({ grupo: { ...g, natureza, plano: juntar(membros.map((m) => m.plano)), tipo_plano: juntar(membros.map((m) => m.tipo_plano)) } });
     membros.forEach((c) => linhas.push({ centro: c, nivel: 1 }));
   };
   grupos.filter((g) => !g.centros.length).forEach(comGrupo);
