@@ -14,6 +14,15 @@ export function listProjetosPrevisionDfc(empresaId) {
   return http.get(`/dfc-centros/${empresaId}/projetos-prevision`).then((res) => res.data);
 }
 
+// Exportar Excel da aba: agrupadores + centros (todas as situações), na ordem da aba. Devolve { blob, nome }.
+export function exportarCentrosDfcExcel(empresaId) {
+  return http.get(`/dfc-centros/${empresaId}/excel`, { responseType: 'blob' }).then((res) => {
+    const cabecalho = res.headers['content-disposition'] || '';
+    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cabecalho);
+    return { blob: res.data, nome: utf8 ? decodeURIComponent(utf8[1]) : 'Centros de Custo DFC.xlsx' };
+  });
+}
+
 export function updateCentroCustoDfc(empresaId, siengeId, { natureza, projeta_dfc, codigo_contrato_caixa, codigo_prevision }) {
   return http
     .put(`/dfc-centros/${empresaId}/${siengeId}`, { natureza, projeta_dfc, codigo_contrato_caixa, codigo_prevision })

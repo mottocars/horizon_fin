@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const service = require('./dfcCentros.service');
+const excel = require('./dfcCentros.excel');
 const agrupadores = require('../dfc-agrupadores/agrupadores.service');
 const previsionService = require('../prevision-dashboards/prevision.service');
 const pool = require('../../config/db');
@@ -256,7 +257,23 @@ async function moverCentro(req, res, next) {
   }
 }
 
+// Exportar Excel da aba (pedido de 10/12/2026 — dfcCentros.excel.js): agrupadores + centros, na ordem da aba, na
+// versão da DFC do pedido. Só leitura (vale também numa versão fechada).
+async function exportarExcel(req, res, next) {
+  try {
+    const empresaId = empresaIdSchema.parse(req.params.empresaId);
+    const { buffer, nome } = await excel.gerar(empresaId, req.user.id);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="centros-de-custo-dfc.xlsx"; filename*=UTF-8''${encodeURIComponent(nome)}`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.end(buffer);
+  } catch (err) {
+    tratar(err, next);
+  }
+}
+
 module.exports = {
+  exportarExcel,
   list,
   listContratosCaixa,
   listProjetosPrevision,

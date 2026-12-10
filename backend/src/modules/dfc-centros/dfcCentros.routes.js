@@ -12,6 +12,8 @@ router.param('empresaId', paramEmpresa);
 // publicada; gravar só com a versão aberta.
 router.param('empresaId', contextoDfc('centros-custos'));
 router.get('/:empresaId', controller.list);
+// Exportar Excel da aba: agrupadores + centros, na ordem da aba (dfcCentros.excel.js, pedido de 10/12/2026).
+router.get('/:empresaId/excel', controller.exportarExcel);
 router.get('/:empresaId/contratos-caixa', controller.listContratosCaixa);
 router.get('/:empresaId/projetos-prevision', controller.listProjetosPrevision);
 // Agrupadores (pedido de 09/12/2026 — dfc-agrupadores) e as escolhas da janela do plano agrupador.

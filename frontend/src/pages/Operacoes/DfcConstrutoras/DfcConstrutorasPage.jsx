@@ -52,6 +52,7 @@ import {
   listVersoesPlanoDfc,
 } from '../../../api/dfcPlanoContas.api';
 import { exportarExcelDfc } from '../../../api/dfcExportacao.api';
+import { exportarCentrosDfcExcel } from '../../../api/dfcCentros.api';
 import { baixarLayoutOrcamento } from '../../../api/dfcPlanilhaOrcamentaria.api';
 import { useConfirm } from '../../../confirm/ConfirmContext';
 import { useSidebar } from '../../../layout/SidebarContext';
@@ -721,6 +722,36 @@ function DfcConstrutorasConteudo() {
       setExportandoFluxo(false);
     }
   }
+  // Exportar Excel da aba Centros Custos (pedido de 10/12/2026): agrupadores + centros, na ordem da aba, na versão
+  // da tela (backend dfc-centros/dfcCentros.excel.js). Também na versão só leitura.
+  const [exportandoCentros, setExportandoCentros] = useState(false);
+  async function exportarCentrosExcel() {
+    setErroExportacao('');
+    setExportandoCentros(true);
+    try {
+      const { blob, nome } = await exportarCentrosDfcExcel(empresaId);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      // Com responseType 'blob' a mensagem de erro do backend chega dentro de um Blob.
+      let mensagem = 'Não foi possível gerar o Excel.';
+      const dados = err.response?.data;
+      try {
+        mensagem = (dados instanceof Blob ? JSON.parse(await dados.text()) : dados)?.message || mensagem;
+      } catch {
+        // mantém a mensagem padrão
+      }
+      setErroExportacao(mensagem);
+    } finally {
+      setExportandoCentros(false);
+    }
+  }
   const periodoFluxoValido = Boolean(inicioOrcamento && fimOrcamento && fimOrcamento >= inicioOrcamento);
 
   // Botão "Nova máscara" fica no topo (padrão do resto do sistema, igual "Nova categoria" na
@@ -1207,17 +1238,33 @@ function DfcConstrutorasConteudo() {
             </div>
           )}
 
-          {abaAtiva === 'centros-custos' && !somenteLeitura && (
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                type="button"
-                onClick={() => centrosTabRef.current?.abrirNovoAgrupador()}
-                disabled={!empresaId}
-                title="Agrupador: junta centros de custo (arraste os centros para dentro dele); no Plano Contas, os planos mostram os agrupadores"
-              >
-                <Plus size={16} />
-                Novo agrupador
-              </Button>
+          {abaAtiva === 'centros-custos' && (
+            <div className="flex shrink-0 flex-col items-end gap-1.5">
+              <div className="flex shrink-0 items-center gap-2">
+                {/* Exportar Excel: só o ícone, como o da DRE (também na versão só leitura). */}
+                <button
+                  type="button"
+                  onClick={exportarCentrosExcel}
+                  disabled={!empresaId || exportandoCentros}
+                  title="Exportar Excel"
+                  aria-label="Exportar Excel"
+                  className="flex shrink-0 items-center justify-center rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {exportandoCentros ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+                </button>
+                {!somenteLeitura && (
+                  <Button
+                    type="button"
+                    onClick={() => centrosTabRef.current?.abrirNovoAgrupador()}
+                    disabled={!empresaId}
+                    title="Agrupador: junta centros de custo (arraste os centros para dentro dele); no Plano Contas, os planos mostram os agrupadores"
+                  >
+                    <Plus size={16} />
+                    Novo agrupador
+                  </Button>
+                )}
+              </div>
+              {erroExportacao && <span className="text-xs text-red-600">{erroExportacao}</span>}
             </div>
           )}
 
